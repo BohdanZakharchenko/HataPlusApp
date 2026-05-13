@@ -114,4 +114,15 @@ class ApiClient {
             parameter("type", type) // Додаємо параметр ?type=SENSOR або ?type=SOCKET
         }.body()
     }
+
+    suspend fun getDeviceHistory(macAddress: String, period: String): List<EspDeviceData> {
+        return try {
+            client.get("$baseUrl/devices/$macAddress/history") {
+                parameter("period", period)
+            }.body()
+        } catch (e: Exception) {
+            println("API Error getDeviceHistory: ${e.message}")
+            emptyList()
+        }
+    }
 }

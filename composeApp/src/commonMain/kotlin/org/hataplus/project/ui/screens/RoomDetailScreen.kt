@@ -1,11 +1,13 @@
 package org.hataplus.project.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -21,9 +23,10 @@ import org.hataplus.project.models.DeviceWithTelemetry
 @Composable
 fun RoomDetailScreen(
     roomName: String,
-    devices: List<DeviceWithTelemetry>, //
+    devices: List<DeviceWithTelemetry>,
     onAddDeviceClick: () -> Unit,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onDeviceAnalyticsClick: (DeviceWithTelemetry) -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -37,7 +40,12 @@ fun RoomDetailScreen(
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp)) {
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+        ) {
             Text(
                 text = "Перелік усіх під'єднаних пристроїв",
                 style = MaterialTheme.typography.labelMedium,
@@ -45,11 +53,11 @@ fun RoomDetailScreen(
             )
 
             LazyColumn(modifier = Modifier.weight(1f)) {
-                items(
-                    items = devices,
-                    key = { it.macAddress }
-                ) { device ->
-                    DeviceListItem(device)
+                items(devices, key = { it.macAddress }) { device ->
+                    DeviceListItem(
+                        device = device,
+                        onAnalyticsClick = onDeviceAnalyticsClick
+                    )
                 }
 
                 item {
@@ -70,8 +78,19 @@ fun RoomDetailScreen(
 }
 
 @Composable
-fun DeviceListItem(device: DeviceWithTelemetry) {
+fun DeviceListItem(
+    device: DeviceWithTelemetry,
+    onAnalyticsClick: (DeviceWithTelemetry) -> Unit
+) {
     val isOnline = device.status.equals("online", ignoreCase = true)
+    val deviceTypeUpper = device.type?.uppercase() ?: ""
+
+    val isAnalyzable = when {
+        deviceTypeUpper.contains("TEMPERATURE") ||
+                deviceTypeUpper.contains("SENSOR") ||
+                deviceTypeUpper.contains("DHT") -> true
+        else -> false // Для розеток, ламп тощо можна пізніше розширити
+    }
 
     Card(
         modifier = Modifier
@@ -89,12 +108,15 @@ fun DeviceListItem(device: DeviceWithTelemetry) {
             Box(
                 Modifier
                     .size(40.dp)
-                    .background(if (isOnline) Color(0xFF4CAF50) else Color.LightGray, CircleShape)
+                    .background(
+                        if (isOnline) Color(0xFF4CAF50) else Color.LightGray,
+                        CircleShape
+                    )
             )
 
             Spacer(Modifier.width(16.dp))
 
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = device.name,
                     style = MaterialTheme.typography.titleMedium,
@@ -103,37 +125,24 @@ fun DeviceListItem(device: DeviceWithTelemetry) {
                 )
 
                 if (!isOnline) {
-                    Text(
-                        text = "Offline",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.Gray,
-                        fontWeight = FontWeight.Medium
-                    )
-                } else {
-                    val deviceType = device.type?.uppercase() ?: ""
-                    if (deviceType == "TEMPERATURE" || deviceType == "SENSOR") {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "🌡 ${device.lastTemperature ?: "0.0"}°C",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF1976D2)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(text = "|", color = Color.LightGray)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "💧 ${device.lastHumidity ?: "--"}%",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF0288D1)
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "Online",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF4CAF50)
-                        )
+                    Text("Offline", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                } else if (deviceTypeUpper.contains("TEMPERATURE") || deviceTypeUpper.contains("SENSOR")) {
+                    Row {
+                        Text("🌡 ${device.lastTemperature ?: "--"}°C", color = Color(0xFF1976D2))
+                        Spacer(Modifier.width(8.dp))
+                        Text("|", color = Color.LightGray)
+                        Spacer(Modifier.width(8.dp))
+                        Text("💧 ${device.lastHumidity ?: "--"}%", color = Color(0xFF0288D1))
                     }
+                } else {
+                    Text("Online", color = Color(0xFF4CAF50))
+                }
+            }
+
+            // Кнопка аналітики
+            if (isAnalyzable && isOnline) {
+                IconButton(onClick = { onAnalyticsClick(device) }) {
+                    Icon(Icons.Default.Analytics, contentDescription = "Аналітика", tint = Color(0xFF1976D2))
                 }
             }
         }

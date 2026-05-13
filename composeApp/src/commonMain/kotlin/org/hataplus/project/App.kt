@@ -10,18 +10,26 @@ import org.hataplus.project.ui.screens.*
 import org.hataplus.project.models.*
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.launchIn
-import org.hataplus.project.models.*
 
 @Composable
 fun App() {
     println("!!!!!!!!!!!!LOG!!!!!!!!!!!!!!")
+
     MaterialTheme {
         val homeFacade = remember { ServiceLocatorImpl.provideHomeFacade() }
+
+        // Отримуємо репозиторій для екрану аналітики
+        val telemetryRepository = remember { ServiceLocatorImpl.provideTelemetryRepository() }
+
         val scope = rememberCoroutineScope()
 
         var currentRoom by remember { mutableStateOf<RoomDto?>(null) }
         var rooms by remember { mutableStateOf<List<RoomDto>>(emptyList()) }
         var devices by remember { mutableStateOf<List<DeviceWithTelemetry>>(emptyList()) }
+
+        // === СТАНИ ДЛЯ АНАЛІТИКИ ===
+        var currentAnalyticsDevice by remember { mutableStateOf<DeviceWithTelemetry?>(null) }
+        var showAnalytics by remember { mutableStateOf(false) }
 
         // Стан для діалогу додавання кімнат
         var isAddRoomDialogOpen by remember { mutableStateOf(false) }
@@ -30,8 +38,6 @@ fun App() {
         var isAddingDevice by remember { mutableStateOf(false) }
 
         // Завантаження даних
-        // У App.kt змініть блок LaunchedEffect
-        // У файлі App.kt
         LaunchedEffect(currentRoom) {
             if (currentRoom == null) {
                 rooms = homeFacade.getAllRooms()
@@ -42,7 +48,6 @@ fun App() {
                 // 2. Активуємо WebSocket і підписуємось на оновлення
                 homeFacade.observeTelemetry()
                     .onEach { liveData: EspDeviceData ->
-                        // Цей блок виконається, коли прийдуть нові дані від ESP32
                         println("📱 Оновлення для MAC: ${liveData.macAddress}")
 
                         devices = devices.map { device ->
@@ -55,13 +60,26 @@ fun App() {
                             } else device
                         }
                     }
-                    .launchIn(this) // Потік працюватиме, поки активний цей LaunchedEffect
+                    .launchIn(this)
             }
         }
 
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box {
                 when {
+                    // ==================== ЕКРАН АНАЛІТИКИ ====================
+                    showAnalytics && currentAnalyticsDevice != null -> {
+                        DeviceAnalyticsScreen(
+                            macAddress = currentAnalyticsDevice!!.macAddress,
+                            repository = telemetryRepository,
+                            onBackClick = {
+                                showAnalytics = false
+                                currentAnalyticsDevice = null
+                            }
+                        )
+                    }
+
+                    // ==================== ЕКРАН ДОДАВАННЯ ПРИСТРОЮ ====================
                     isAddingDevice -> {
                         AddDeviceScreen(
                             onRefreshDiscovered = { type ->
@@ -78,17 +96,31 @@ fun App() {
                         )
                     }
 
-                    // 2. Екран деталей кімнати (список пристроїв)
+                    // ==================== ЕКРАН ДЕТАЛЕЙ КІМНАТИ ====================
                     currentRoom != null -> {
                         RoomDetailScreen(
                             roomName = currentRoom!!.name,
                             devices = devices,
                             onBackClick = { currentRoom = null },
-                            onAddDeviceClick = { isAddingDevice = true }
+                            onAddDeviceClick = { isAddingDevice = true },
+                            onDeviceAnalyticsClick = { device ->
+                                // Переходимо на аналітику тільки якщо пристрій підтримує її
+                                val typeUpper = device.type?.uppercase() ?: ""
+                                if (typeUpper.contains("TEMPERATURE") ||
+                                    typeUpper.contains("SENSOR") ||
+                                    typeUpper.contains("DHT")) {
+
+                                    currentAnalyticsDevice = device
+                                    showAnalytics = true
+                                } else {
+                                    // Можна показати повідомлення, що аналітика ще не реалізована
+                                    println("Аналітика для пристрою типу $typeUpper ще не реалізована")
+                                }
+                            }
                         )
                     }
 
-                    // 3. Головний екран (список кімнат)
+                    // ==================== ГОЛОВНИЙ ЕКРАН ====================
                     else -> {
                         HomeScreen(
                             rooms = rooms,
@@ -98,7 +130,7 @@ fun App() {
                     }
                 }
 
-                // Діалог лише для створення нової КІМНАТИ
+                // Діалог додавання кімнати
                 if (isAddRoomDialogOpen) {
                     AddItemDialog(
                         isRoom = true,
