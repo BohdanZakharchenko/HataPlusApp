@@ -10,6 +10,7 @@ import org.hataplus.project.ui.screens.*
 import org.hataplus.project.models.*
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.launchIn
+import org.hataplus.project.viewmodel.DeviceAnalyticsViewModel
 
 @Composable
 fun App() {
@@ -68,10 +69,21 @@ fun App() {
             Box {
                 when {
                     // ==================== ЕКРАН АНАЛІТИКИ ====================
+                    // Усередині when в App.kt
                     showAnalytics && currentAnalyticsDevice != null -> {
+                        val device = currentAnalyticsDevice!!
+                        val viewModel = remember(device.macAddress) {
+                            DeviceAnalyticsViewModel(device.macAddress, telemetryRepository)
+                        }
+
+                        val history by viewModel.historyData.collectAsState()
+                        val period by viewModel.selectedPeriod.collectAsState()
+
                         DeviceAnalyticsScreen(
-                            macAddress = currentAnalyticsDevice!!.macAddress,
-                            repository = telemetryRepository,
+                            macAddress = device.macAddress,
+                            historyData = history,
+                            selectedPeriod = period,
+                            onPeriodSelected = { viewModel.changePeriod(it) },
                             onBackClick = {
                                 showAnalytics = false
                                 currentAnalyticsDevice = null

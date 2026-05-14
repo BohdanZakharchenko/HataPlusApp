@@ -1,215 +1,300 @@
 package org.hataplus.project.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.NativeCanvas
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import org.hataplus.project.domain.TelemetryRepository
-import org.hataplus.project.models.EspDeviceData
+import androidx.compose.ui.unit.sp
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.hataplus.project.models.TelemetryResponse
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeviceAnalyticsScreen(
     macAddress: String,
-    repository: TelemetryRepository,
+    // Змінено на TelemetryResponse, оскільки саме він містить історичні точки (type, value, time)
+    historyData: List<TelemetryResponse>,
+    selectedPeriod: String,
+    onPeriodSelected: (String) -> Unit,
     onBackClick: () -> Unit
 ) {
-    val viewModel: DeviceAnalyticsViewModel = viewModel(
-        factory = DeviceAnalyticsViewModelFactory(repository, macAddress)
-    )
+    // Стан для вкладок: 0 - Температура, 1 - Вологість
+    var selectedDataType by remember { mutableStateOf(0) }
 
-    val uiState by viewModel.uiState.collectAsState()
-    val currentData by viewModel.currentData.collectAsState()
-    val selectedPeriod by viewModel.selectedPeriod.collectAsState()
+    // Фільтруємо історію відповідно до обраної вкладки за полем type
+    val filteredData = remember(historyData, selectedDataType) {
+        val targetType = if (selectedDataType == 0) "temperature" else "humidity"
+        historyData.filter { it.type.lowercase() == targetType }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Аналітика пристрою") },
+                title = { Text("Аналітика пристрою", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Назад")
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Назад"
+                        )
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                )
             )
         }
-    ) { paddingValues ->
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .padding(paddingValues)
                 .fillMaxSize()
+                .padding(innerPadding)
+                .background(MaterialTheme.colorScheme.background)
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Вивід ідентифікатора пристрою
+            Text(
+                text = "MAC: $macAddress",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 16.dp)
+            )
+
+            // Блок кнопок вибору періоду
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                InfoCard(label = "Температура", value = "${currentData?.temperature ?: "--"}°C", color = Color(0xFFFF5722))
-                InfoCard(label = "Вологість", value = "${currentData?.humidity ?: "--"}%", color = Color(0xFF2196F3))
+                val periods = listOf("D", "W", "M", "Y")
+                periods.forEach { period ->
+                    val isSelected = selectedPeriod == period
+                    Button(
+                        onClick = { onPeriodSelected(period) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp)
+                    ) {
+                        Text(text = period, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Перемикач типу відображуваних даних
+            TabRow(
+                selectedTabIndex = selectedDataType,
+                containerColor = Color.Transparent,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Tab(
+                    selected = selectedDataType == 0,
+                    onClick = { selectedDataType = 0 },
+                    text = { Text("Температура (°C)") }
+                )
+                Tab(
+                    selected = selectedDataType == 1,
+                    onClick = { selectedDataType = 1 },
+                    text = { Text("Вологість (%)") }
+                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            PeriodSelector(
-                selectedPeriod = selectedPeriod,
-                onPeriodSelected = { viewModel.loadHistory(it) }
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            when (val state = uiState) {
-                is AnalyticsUiState.Loading -> CircularProgressIndicator(modifier = Modifier.padding(32.dp))
-                is AnalyticsUiState.Success -> DeviceChart(history = state.history)
-                is AnalyticsUiState.Error -> Text(text = state.message, color = MaterialTheme.colorScheme.error)
-            }
-        }
-    }
-}
-
-// ==================== КАРТКИ ====================
-@Composable
-fun InfoCard(label: String, value: String, color: Color) {
-    Card(
-        modifier = Modifier.width(160.dp).height(100.dp),
-        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f))
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(text = value, style = MaterialTheme.typography.headlineMedium, color = color)
-            Text(text = label, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-// ==================== СЕЛЕКТОР ====================
-@Composable
-fun PeriodSelector(
-    selectedPeriod: String,
-    onPeriodSelected: (String) -> Unit
-) {
-    val periods = listOf("day" to "День", "week" to "Тиждень", "month" to "Місяць", "year" to "Рік")
-
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        periods.forEach { (key, label) ->
-            FilterChip(
-                selected = selectedPeriod == key,
-                onClick = { onPeriodSelected(key) },
-                label = { Text(label) }
-            )
-        }
-    }
-}
-
-// ==================== ГРАФІК ====================
-// ==================== ГРАФІК (ПРОСТИЙ ВАРІАНТ) ====================
-@Composable
-fun DeviceChart(history: List<TelemetryResponse>) {
-    val temperatureData = history.filter { it.type == "temperature" }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(360.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Температура (°C)",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (temperatureData.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Немає даних для графіка", color = Color.Gray)
+            // Область графіка
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(300.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
+                if (filteredData.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Немає даних за цей період",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    SimpleAnalyticsChart(
+                        dataList = filteredData,
+                        isTemperature = selectedDataType == 0
+                    )
                 }
-            } else {
-                SimpleTemperatureChart(data = temperatureData)
             }
         }
     }
 }
 
 @Composable
-private fun SimpleTemperatureChart(data: List<TelemetryResponse>) {
-    val points = remember(data) { data.sortedBy { it.time } }
+fun SimpleAnalyticsChart(
+    dataList: List<TelemetryResponse>,
+    isTemperature: Boolean
+) {
+    val textMeasurer = rememberTextMeasurer()
+
+    val lineChartColor = if (isTemperature) Color(0xFFFF5722) else Color(0xFF2196F3)
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val labelStyle = TextStyle(
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Medium
+    )
+
+    // Тепер беремо поля безпосередньо з вашої моделі TelemetryResponse (value та time)
+    val points = dataList.map { it.value.toFloat() }
+    val timeLabels = dataList.map { data ->
+        try {
+            // Парсимо ISO рядок з поля data.time
+            val instant = Instant.parse(data.time)
+            val localDateTime = instant.toLocalDateTime(TimeZone.currentSystemDefault())
+
+            val hourStr = localDateTime.hour.toString().padStart(2, '0')
+            val minuteStr = localDateTime.minute.toString().padStart(2, '0')
+            "$hourStr:$minuteStr"
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    val minVal = (points.minOrNull() ?: 0f) - 2f
+    val maxVal = (points.maxOrNull() ?: 100f) + 2f
+    val valDelta = if (maxVal - minVal == 0f) 1f else maxVal - minVal
 
     Canvas(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(260.dp)
+            .fillMaxSize()
+            .padding(16.dp)
     ) {
-        val width = size.width
-        val height = size.height
-        val padding = 40f
+        val leftPadding = 80f
+        val rightPadding = 30f
+        val topPadding = 30f
+        val bottomPadding = 60f
 
-        if (points.isEmpty()) return@Canvas
+        val chartWidth = size.width - leftPadding - rightPadding
+        val chartHeight = size.height - topPadding - bottomPadding
 
-        val values = points.map { it.value }
-        val minVal = values.minOrNull() ?: 0.0
-        val maxVal = values.maxOrNull() ?: 40.0
-        val range = (maxVal - minVal).coerceAtLeast(1.0)
+        // 1. Горизонтальна сітка (Y)
+        val gridLines = 4
+        for (i in 0..gridLines) {
+            val yRatio = i.toFloat() / gridLines
+            val y = topPadding + chartHeight * (1 - yRatio)
+            val valueLabel = (minVal + valDelta * yRatio).toInt().toString() + (if (isTemperature) "°C" else "%")
 
-        val xStep = (width - padding * 2) / (points.size - 1).coerceAtLeast(1)
-
-        val pathPoints = points.mapIndexed { index, item ->
-            val x = padding + index * xStep
-            val normalized = ((item.value - minVal) / range).toFloat()
-            val y = padding + (height - padding * 2) * (1 - normalized)
-            Offset(x, y)
-        }
-
-        // Сітка
-        for (i in 0..4) {
-            val y = padding + (height - padding * 2) * i / 4
             drawLine(
-                color = Color.LightGray.copy(alpha = 0.6f),
-                start = Offset(padding, y),
-                end = Offset(width - padding, y),
-                strokeWidth = 1f
+                color = gridColor,
+                start = Offset(leftPadding, y),
+                end = Offset(size.width - rightPadding, y),
+                strokeWidth = 2f
+            )
+
+            val measuredValue = textMeasurer.measure(valueLabel, style = labelStyle)
+            drawText(
+                textMeasurer = textMeasurer,
+                text = valueLabel,
+                topLeft = Offset(leftPadding - measuredValue.size.width - 10f, y - (measuredValue.size.height / 2f)),
+                style = labelStyle
             )
         }
 
-        // Лінія графіка
-        for (i in 0 until pathPoints.size - 1) {
-            drawLine(
-                color = Color(0xFF2196F3),
-                start = pathPoints[i],
-                end = pathPoints[i + 1],
-                strokeWidth = 6f,
-                cap = StrokeCap.Round
+        // 2. Розрахунок точок
+        val pathPoints = mutableListOf<Offset>()
+        if (points.size > 1) {
+            points.forEachIndexed { index, value ->
+                val xRatio = index.toFloat() / (points.size - 1)
+                val yRatio = (value - minVal) / valDelta
+
+                val x = leftPadding + xRatio * chartWidth
+                val y = topPadding + chartHeight * (1 - yRatio)
+
+                pathPoints.add(Offset(x, y))
+            }
+        } else if (points.size == 1) {
+            val yRatio = (points[0] - minVal) / valDelta
+            pathPoints.add(Offset(leftPadding + chartWidth / 2f, topPadding + chartHeight * (1 - yRatio)))
+        }
+
+        // 3. Вертикальна сітка (X) та мітки часу
+        if (timeLabels.size > 1) {
+            val step = (timeLabels.size / 4).coerceAtLeast(1)
+            for (index in timeLabels.indices step step) {
+                val xRatio = index.toFloat() / (timeLabels.size - 1)
+                val x = leftPadding + xRatio * chartWidth
+
+                drawLine(
+                    color = gridColor,
+                    start = Offset(x, topPadding),
+                    end = Offset(x, topPadding + chartHeight),
+                    strokeWidth = 2f
+                )
+
+                val label = timeLabels[index]
+                val measuredText = textMeasurer.measure(label, style = labelStyle)
+                drawText(
+                    textMeasurer = textMeasurer,
+                    text = label,
+                    topLeft = Offset(x - (measuredText.size.width / 2f), topPadding + chartHeight + 12f),
+                    style = labelStyle
+                )
+            }
+        } else {
+            val labelStart = "Раніше"
+            val labelEnd = "Зараз"
+
+            drawText(textMeasurer, labelStart, Offset(leftPadding, topPadding + chartHeight + 12f), labelStyle)
+            val measuredEnd = textMeasurer.measure(labelEnd, style = labelStyle)
+            drawText(
+                textMeasurer,
+                labelEnd,
+                Offset(size.width - rightPadding - measuredEnd.size.width, topPadding + chartHeight + 12f),
+                labelStyle
             )
         }
 
-        // Точки
+        // 4. Малювання тренду
+        if (pathPoints.size > 1) {
+            for (i in 0 until pathPoints.size - 1) {
+                drawLine(
+                    color = lineChartColor,
+                    start = pathPoints[i],
+                    end = pathPoints[i + 1],
+                    strokeWidth = 6f,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+
+        // 5. Маркери точок
         pathPoints.forEach { point ->
-            drawCircle(color = Color.White, radius = 7f, center = point)
-            drawCircle(color = Color(0xFF2196F3), radius = 4.5f, center = point)
+            drawCircle(color = lineChartColor, radius = 8f, center = point)
+            drawCircle(color = Color.White, radius = 4f, center = point)
         }
     }
 }
-
-

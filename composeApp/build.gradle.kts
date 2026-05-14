@@ -55,6 +55,7 @@ kotlin {
 
             implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.8.0")
             implementation("io.github.koalaplot:koalaplot-core:0.4.0")
+            implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.6.0") // або актуальна версія
         }
 
         // Додаємо блок для iOS, щоб там теж працював мережевий клієнт
@@ -93,6 +94,7 @@ android {
         }
     }
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true // Увімкнути тут
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
@@ -100,4 +102,5 @@ android {
 
 dependencies {
     debugImplementation(libs.compose.uiTooling)
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.3")
 }
