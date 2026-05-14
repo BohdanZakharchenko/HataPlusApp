@@ -18,5 +18,5 @@ data class EspDeviceData(
 data class TelemetryResponse(
     val type: String,
     val value: Double,
-    val time: String // ISO-дата для відображення графіків
+    val time: String
 )

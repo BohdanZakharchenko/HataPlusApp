@@ -2,6 +2,8 @@ package org.hataplus.project.data
 
 import io.ktor.client.call.*
 import io.ktor.client.plugins.websocket.*
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
 import io.ktor.http.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +17,8 @@ import org.hataplus.project.domain.TelemetryData
 import org.hataplus.project.models.RoomDto
 import org.hataplus.project.models.DeviceWithTelemetry
 import org.hataplus.project.models.EspDeviceData
+import org.hataplus.project.models.TelemetryResponse
+
 
 class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepository {
 
@@ -93,11 +97,22 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
     }.flowOn(Dispatchers.IO)
 
     // ==================== ІСТОРІЯ ДЛЯ АНАЛІТИКИ ====================
-    override suspend fun getDeviceHistory(macAddress: String, period: String): List<EspDeviceData> {
+    // ==================== ІСТОРІЯ ДЛЯ АНАЛІТИКИ ====================
+    override suspend fun getDeviceHistory(macAddress: String, period: String): List<TelemetryResponse> {
         return try {
-            apiClient.getDeviceHistory(macAddress, period)
+            val url = "${AppConfig.httpUrl}/devices/$macAddress/history"
+
+            println("📡 ЗАПИТ ІСТОРІЇ → $url?period=$period")
+
+            val response = apiClient.httpClient.get(url) {
+                parameter("period", period)
+            }.body<List<TelemetryResponse>>()
+
+            println("✅ Отримано ${response.size} записів")
+            response
         } catch (e: Exception) {
-            println("Помилка завантаження історії для $macAddress: ${e.message}")
+            println("❌ Помилка getDeviceHistory: ${e.message}")
+            e.printStackTrace()
             emptyList()
         }
     }

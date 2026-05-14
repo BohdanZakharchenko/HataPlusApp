@@ -17,5 +17,5 @@ interface TelemetryRepository {
 
     fun observeTelemetry(): Flow<EspDeviceData>
 
-    suspend fun getDeviceHistory(macAddress: String, period: String): List<EspDeviceData>
+    suspend fun getDeviceHistory(macAddress: String, period: String): List<TelemetryResponse>
 }

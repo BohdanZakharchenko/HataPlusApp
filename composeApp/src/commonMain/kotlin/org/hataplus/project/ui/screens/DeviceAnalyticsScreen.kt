@@ -1,18 +1,25 @@
 package org.hataplus.project.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.NativeCanvas
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.hataplus.project.domain.TelemetryRepository
 import org.hataplus.project.models.EspDeviceData
+import org.hataplus.project.models.TelemetryResponse
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,90 +50,64 @@ fun DeviceAnalyticsScreen(
     ) { paddingValues ->
         Column(
             modifier = Modifier
-                .fillMaxSize()
                 .padding(paddingValues)
-                .padding(16.dp)
+                .fillMaxSize()
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 1. Поточні показники
-            CurrentStatsRow(currentData)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                InfoCard(label = "Температура", value = "${currentData?.temperature ?: "--"}°C", color = Color(0xFFFF5722))
+                InfoCard(label = "Вологість", value = "${currentData?.humidity ?: "--"}%", color = Color(0xFF2196F3))
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // 2. Вибір періоду
             PeriodSelector(
                 selectedPeriod = selectedPeriod,
-                onPeriodSelected = { viewModel.changePeriod(it) }
+                onPeriodSelected = { viewModel.loadHistory(it) }
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 3. Графік
             when (val state = uiState) {
-                is AnalyticsUiState.Loading -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
-                }
-                is AnalyticsUiState.Success -> {
-                    DeviceChart(state.history)
-                }
-                is AnalyticsUiState.Error -> {
-                    Text(text = state.message, color = Color.Red)
-                }
+                is AnalyticsUiState.Loading -> CircularProgressIndicator(modifier = Modifier.padding(32.dp))
+                is AnalyticsUiState.Success -> DeviceChart(history = state.history)
+                is AnalyticsUiState.Error -> Text(text = state.message, color = MaterialTheme.colorScheme.error)
             }
         }
     }
 }
 
+// ==================== КАРТКИ ====================
 @Composable
-fun CurrentStatsRow(currentData: EspDeviceData?) {
+fun InfoCard(label: String, value: String, color: Color) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        modifier = Modifier.width(160.dp).height(100.dp),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f))
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            StatItem(
-                label = "Температура",
-                value = "${currentData?.temperature?.toInt() ?: "--"}°C",
-                icon = "🌡️"
-            )
-            StatItem(
-                label = "Вологість",
-                value = "${currentData?.humidity?.toInt() ?: "--"}%",
-                icon = "💧"
-            )
+            Text(text = value, style = MaterialTheme.typography.headlineMedium, color = color)
+            Text(text = label, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
-@Composable
-private fun StatItem(label: String, value: String, icon: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = icon, fontSize = 32.sp)
-        Text(text = value, style = MaterialTheme.typography.headlineMedium)
-        Text(text = label, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
+// ==================== СЕЛЕКТОР ====================
 @Composable
 fun PeriodSelector(
     selectedPeriod: String,
     onPeriodSelected: (String) -> Unit
 ) {
-    val periods = listOf(
-        "day" to "День",
-        "week" to "Тиждень",
-        "month" to "Місяць",
-        "year" to "Рік"
-    )
+    val periods = listOf("day" to "День", "week" to "Тиждень", "month" to "Місяць", "year" to "Рік")
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         periods.forEach { (key, label) ->
             FilterChip(
                 selected = selectedPeriod == key,
@@ -137,25 +118,98 @@ fun PeriodSelector(
     }
 }
 
+// ==================== ГРАФІК ====================
+// ==================== ГРАФІК (ПРОСТИЙ ВАРІАНТ) ====================
 @Composable
-fun DeviceChart(history: List<EspDeviceData>) {
-    // TODO: Повноцінний графік (MPAndroidChart / Canvas / Vico / Charts тощо)
+fun DeviceChart(history: List<TelemetryResponse>) {
+    val temperatureData = history.filter { it.type == "temperature" }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .height(300.dp)
+            .height(360.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            if (history.isEmpty()) {
-                Text("Немає даних для графіка")
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Температура (°C)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (temperatureData.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Немає даних для графіка", color = Color.Gray)
+                }
             } else {
-                Text("Графік (${history.size} записів)\n\n(Тут буде Vico / Canvas)")
-                // Приклад: можна використовувати com.patrykandpatrick.vico.compose
+                SimpleTemperatureChart(data = temperatureData)
             }
         }
     }
 }
+
+@Composable
+private fun SimpleTemperatureChart(data: List<TelemetryResponse>) {
+    val points = remember(data) { data.sortedBy { it.time } }
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(260.dp)
+    ) {
+        val width = size.width
+        val height = size.height
+        val padding = 40f
+
+        if (points.isEmpty()) return@Canvas
+
+        val values = points.map { it.value }
+        val minVal = values.minOrNull() ?: 0.0
+        val maxVal = values.maxOrNull() ?: 40.0
+        val range = (maxVal - minVal).coerceAtLeast(1.0)
+
+        val xStep = (width - padding * 2) / (points.size - 1).coerceAtLeast(1)
+
+        val pathPoints = points.mapIndexed { index, item ->
+            val x = padding + index * xStep
+            val normalized = ((item.value - minVal) / range).toFloat()
+            val y = padding + (height - padding * 2) * (1 - normalized)
+            Offset(x, y)
+        }
+
+        // Сітка
+        for (i in 0..4) {
+            val y = padding + (height - padding * 2) * i / 4
+            drawLine(
+                color = Color.LightGray.copy(alpha = 0.6f),
+                start = Offset(padding, y),
+                end = Offset(width - padding, y),
+                strokeWidth = 1f
+            )
+        }
+
+        // Лінія графіка
+        for (i in 0 until pathPoints.size - 1) {
+            drawLine(
+                color = Color(0xFF2196F3),
+                start = pathPoints[i],
+                end = pathPoints[i + 1],
+                strokeWidth = 6f,
+                cap = StrokeCap.Round
+            )
+        }
+
+        // Точки
+        pathPoints.forEach { point ->
+            drawCircle(color = Color.White, radius = 7f, center = point)
+            drawCircle(color = Color(0xFF2196F3), radius = 4.5f, center = point)
+        }
+    }
+}
+
 

@@ -8,10 +8,11 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import org.hataplus.project.domain.TelemetryRepository
 import org.hataplus.project.models.EspDeviceData
+import org.hataplus.project.models.TelemetryResponse
 
 sealed class AnalyticsUiState {
     object Loading : AnalyticsUiState()
-    data class Success(val history: List<EspDeviceData>) : AnalyticsUiState()
+    data class Success(val history: List<TelemetryResponse>) : AnalyticsUiState() // Змінено тип
     data class Error(val message: String) : AnalyticsUiState()
 }
 
