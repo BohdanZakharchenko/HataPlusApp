@@ -54,8 +54,10 @@ kotlin {
             implementation(libs.ktor.serialization.kotlinx.json)
 
             implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.8.0")
-            implementation("io.github.koalaplot:koalaplot-core:0.4.0")
-            implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.6.0") // або актуальна версія
+            implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.6.1")
+            // + KoalaPlot
+            implementation("io.github.koalaplot:koalaplot-core:0.11.1") // або новіша
+
         }
 
         // Додаємо блок для iOS, щоб там теж працював мережевий клієнт

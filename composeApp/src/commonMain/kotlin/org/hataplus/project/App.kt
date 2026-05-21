@@ -70,40 +70,29 @@ fun App() {
                 when {
                     // ==================== ЕКРАН АНАЛІТИКИ ====================
                     // Усередині when в App.kt
+                    // ==================== ЕКРАН АНАЛІТИКИ ====================
                     showAnalytics && currentAnalyticsDevice != null -> {
                         val device = currentAnalyticsDevice!!
-                        val viewModel = remember(device.macAddress) {
-                            DeviceAnalyticsViewModel(device.macAddress, telemetryRepository)
+                        val mac = device.macAddress
+
+                        val analyticsViewModel = remember(mac) {
+                            DeviceAnalyticsViewModel(
+                                macAddress = mac,
+                                repository = telemetryRepository
+                            )
                         }
 
-                        val history by viewModel.historyData.collectAsState()
-                        val period by viewModel.selectedPeriod.collectAsState()
+                        val uiState by analyticsViewModel.uiState.collectAsState()
 
                         DeviceAnalyticsScreen(
-                            macAddress = device.macAddress,
-                            historyData = history,
-                            selectedPeriod = period,
-                            onPeriodSelected = { viewModel.changePeriod(it) },
+                            macAddress = mac,
+                            uiState = uiState,
+                            onPeriodSelected = { period ->
+                                analyticsViewModel.changePeriod(period)
+                            },
                             onBackClick = {
                                 showAnalytics = false
                                 currentAnalyticsDevice = null
-                            }
-                        )
-                    }
-
-                    // ==================== ЕКРАН ДОДАВАННЯ ПРИСТРОЮ ====================
-                    isAddingDevice -> {
-                        AddDeviceScreen(
-                            onRefreshDiscovered = { type ->
-                                homeFacade.getDiscoveredDevices(type)
-                            },
-                            onBackClick = { isAddingDevice = false },
-                            onDeviceConfigured = { name, type, mac ->
-                                scope.launch {
-                                    homeFacade.addDevice(name, type, mac, currentRoom!!.roomId!!)
-                                    devices = homeFacade.getDevicesInRoom(currentRoom!!.roomId!!)
-                                    isAddingDevice = false
-                                }
                             }
                         )
                     }
