@@ -30,7 +30,7 @@ fun DeviceAnalyticsScreen(
     onPeriodSelected: (String) -> Unit,
     onBackClick: () -> Unit
 ) {
-    var selectedTab by remember { mutableStateOf(0) } // 0 - Температура, 1 - Вологість
+    var selectedTab by remember { mutableStateOf(0) }
 
     Scaffold(
         topBar = {
@@ -59,7 +59,6 @@ fun DeviceAnalyticsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Кнопки періодів
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
@@ -79,7 +78,6 @@ fun DeviceAnalyticsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Перемикач режимів графіка
             TabRow(selectedTabIndex = selectedTab) {
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }) {
                     Box(modifier = Modifier.padding(12.dp)) { Text("Температура (°C)") }
@@ -99,7 +97,7 @@ fun DeviceAnalyticsScreen(
                 val points = if (selectedTab == 0) uiState.temperaturePoints else uiState.humidityPoints
 
                 if (points.isEmpty()) {
-                    Text("Немає збереженої телеметрії", style = MaterialTheme.typography.bodyLarge)
+                    Text("Немає збереженої телеметрії для цього періоду", style = MaterialTheme.typography.bodyLarge)
                 } else {
                     val activeColor = if (selectedTab == 0) Color(0xFFFF5722) else Color(0xFF2196F3)
 
@@ -118,6 +116,7 @@ fun DeviceAnalyticsScreen(
         }
     }
 }
+
 @Composable
 fun KmpIsolatedChart(
     points: List<ChartPoint>,
@@ -141,14 +140,12 @@ fun KmpIsolatedChart(
         val chartWidth = size.width - leftPadding - rightPadding
         val chartHeight = size.height - topPadding - bottomPadding
 
-        // === НОВА ЛОГІКА (важливо!) ===
         val targetValues = points.map { it.value.toFloat() }
-
         val maxVal = (targetValues.maxOrNull() ?: 100f).coerceAtLeast(1f)
         val minVal = targetValues.minOrNull() ?: 0f
         val deltaY = if (maxVal == minVal) 1f else (maxVal - minVal)
 
-        // 1. Горизонтальна сітка та шкала значень (Y-axis)
+        // 1. Горизонтальна сітка осі Y
         val gridLines = 4
         for (i in 0..gridLines) {
             val ratio = i.toFloat() / gridLines
@@ -169,7 +166,7 @@ fun KmpIsolatedChart(
             )
         }
 
-        // 2. Генерація координат точок
+        // 2. Точні координати точок графіка
         val mappedOffsets = points.mapIndexed { index, _ ->
             val xRatio = if (points.size > 1) index.toFloat() / (points.size - 1) else 0.5f
             val yRatio = (targetValues[index] - minVal) / deltaY
@@ -180,24 +177,41 @@ fun KmpIsolatedChart(
             )
         }
 
-        // 3. Мітки часу по осі X
+        // 3. Виправлені підписи осі X — тепер вони строго по центру під точками
         if (points.size > 1) {
-            val step = (points.size / 4).coerceAtLeast(1)
-            for (i in points.indices step step) {
-                val coords = mappedOffsets[i]
-                val label = points[i].xLabel
-                val textLayout = textMeasurer.measure(label, style = labelStyle)
-
-                drawText(
-                    textMeasurer = textMeasurer,
-                    text = label,
-                    topLeft = Offset(
-                        coords.x - (textLayout.size.width / 2f),
-                        topPadding + chartHeight + 12f
-                    ),
-                    style = labelStyle
-                )
+            val step = when {
+                points.size <= 7 -> 1
+                points.size <= 14 -> 2
+                else -> (points.size / 4).coerceAtLeast(1)
             }
+
+            for (i in points.indices) {
+                if (i % step == 0 || i == points.lastIndex) {
+                    val coords = mappedOffsets[i]
+                    val label = points[i].xLabel
+                    val textLayout = textMeasurer.measure(label, style = labelStyle)
+
+                    // Центруємо підпис чітко по координаті X поточної точки
+                    val textX = coords.x - (textLayout.size.width / 2f)
+                    val textY = topPadding + chartHeight + 16f
+
+                    drawText(
+                        textMeasurer = textMeasurer,
+                        text = label,
+                        topLeft = Offset(textX, textY),
+                        style = labelStyle
+                    )
+                }
+            }
+        } else if (points.size == 1) {
+            val label = points[0].xLabel
+            val textLayout = textMeasurer.measure(label, style = labelStyle)
+            drawText(
+                textMeasurer = textMeasurer,
+                text = label,
+                topLeft = Offset(leftPadding + (chartWidth / 2f) - (textLayout.size.width / 2f), topPadding + chartHeight + 16f),
+                style = labelStyle
+            )
         }
 
         // 4. Лінія тренду
