@@ -8,8 +8,10 @@ import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import io.ktor.http.contentType
+import io.ktor.http.path
 import io.ktor.serialization.JsonConvertException
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.serialization.json.Json
@@ -123,6 +125,20 @@ class ApiClient {
         } catch (e: Exception) {
             println("API Error getDeviceHistory: ${e.message}")
             emptyList()
+        }
+    }
+
+    suspend fun sendDeviceCommand(commandRequest: DeviceCommandRequest): Boolean {
+        return try {
+            val response = httpClient.post("$baseUrl/devices/command") {  // ← використовуй httpClient
+                contentType(ContentType.Application.Json)
+                setBody(commandRequest)
+            }
+            response.status == HttpStatusCode.OK
+        } catch (e: Exception) {
+            println("❌ Помилка ApiClient при відправці команди: ${e.message}")
+            e.printStackTrace()
+            false
         }
     }
 }

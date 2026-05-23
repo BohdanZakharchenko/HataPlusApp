@@ -2,12 +2,18 @@ package org.hataplus.project.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import org.hataplus.project.domain.TelemetryRepository
 
 data class AnalyticsUiState(
     val temperaturePoints: List<ChartPoint> = emptyList(),
     val humidityPoints: List<ChartPoint> = emptyList(),
+    val liveTemperature: Double? = null,
+    val liveHumidity: Double? = null,
+    val liveSocketState: Boolean? = null,
     val isLoading: Boolean = false,
     val selectedPeriod: String = "D",
     val error: String? = null
@@ -15,13 +21,13 @@ data class AnalyticsUiState(
 
 data class ChartPoint(
     val xLabel: String,
-    val value: Double,
-    val timestamp: Long
+    val value: Double
 )
 
 class DeviceAnalyticsViewModel(
     private val macAddress: String,
-    private val repository: org.hataplus.project.domain.TelemetryRepository
+    private val deviceId: Int,
+    private val repository: TelemetryRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AnalyticsUiState())
@@ -29,6 +35,7 @@ class DeviceAnalyticsViewModel(
 
     init {
         loadHistory("D")
+        observeLiveUpdates()
     }
 
     fun changePeriod(period: String) {
@@ -38,149 +45,64 @@ class DeviceAnalyticsViewModel(
 
     private fun loadHistory(period: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+            _uiState.update { it.copy(isLoading = true) }
             try {
                 val history = repository.getDeviceHistory(macAddress, period)
 
-                val rawTemp = history.filter { it.type.equals("temperature", ignoreCase = true) }
-                val rawHum = history.filter { it.type.equals("humidity", ignoreCase = true) }
+                val temp = history.filter { it.type.equals("TEMPERATURE", ignoreCase = true) }
+                    .map { ChartPoint(formatLabel(it.time, period), it.value) }
 
-                val tempPoints = when (period) {
-                    "D" -> {
-                        val lastDate = rawTemp.maxOfOrNull { it.time.substringBefore("T") }
-                        rawTemp.filter { it.time.substringBefore("T") == lastDate }
-                            .map {
-                                ChartPoint(
-                                    xLabel = formatLabelWithStrings(it.time, period),
-                                    value = it.value,
-                                    timestamp = parseStringToFakeLong(it.time)
-                                )
-                            }.sortedBy { it.timestamp }
-                    }
-                    "W" -> aggregateWeeklyData(rawTemp)
-                    else -> aggregateGenericData(rawTemp, period)
-                }
-
-                val humPoints = when (period) {
-                    "D" -> {
-                        val lastDate = rawHum.maxOfOrNull { it.time.substringBefore("T") }
-                        rawHum.filter { it.time.substringBefore("T") == lastDate }
-                            .map {
-                                ChartPoint(
-                                    xLabel = formatLabelWithStrings(it.time, period),
-                                    value = it.value,
-                                    timestamp = parseStringToFakeLong(it.time)
-                                )
-                            }.sortedBy { it.timestamp }
-                    }
-                    "W" -> aggregateWeeklyData(rawHum)
-                    else -> aggregateGenericData(rawHum, period)
-                }
+                val hum = history.filter { it.type.equals("HUMIDITY", ignoreCase = true) }
+                    .map { ChartPoint(formatLabel(it.time, period), it.value) }
 
                 _uiState.update {
                     it.copy(
-                        temperaturePoints = tempPoints,
-                        humidityPoints = humPoints,
+                        temperaturePoints = temp,
+                        humidityPoints = hum,
                         isLoading = false
                     )
                 }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, error = e.message ?: "Unknown error") }
+                _uiState.update { it.copy(isLoading = false, error = e.message) }
             }
         }
     }
 
-    private fun aggregateWeeklyData(rawTelemetry: List<org.hataplus.project.models.TelemetryResponse>): List<ChartPoint> {
-        val daysOfWeekLabels = listOf("Нд", "Пн", "Вв", "Ср", "Чт", "Пт", "Сб")
-
-        // Групуємо записи за чистою датою (наприклад, "2026-05-21")
-        val groupedByDate = rawTelemetry.groupBy { it.time.substringBefore("T") }
-
-        // Створюємо структуру для збереження розрахованих днів: DayNumber (1..7 де 1=Пн, 7=Нд) до даних
-        val dayPointsMap = mutableMapOf<Int, Pair<String, Double>>()
-
-        groupedByDate.forEach { (dateStr, dayRecords) ->
-            if (!dayRecords.isNullOrEmpty()) {
-                val averageValue = dayRecords.map { it.value }.average()
-
-                // Вираховуємо день тижня вручну з рядка дати
-                val parts = dateStr.split("-")
-                if (parts.size == 3) {
-                    val year = parts[0].toIntOrNull() ?: 2026
-                    val month = parts[1].toIntOrNull() ?: 1
-                    val day = parts[2].toIntOrNull() ?: 1
-
-                    // Алгоритм Сакамото для визначення дня тижня (0 = Неділя, 1 = Понеділок...)
-                    val t = listOf(0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4)
-                    val adjustedYear = if (month < 3) year - 1 else year
-                    val dayOfWeekIdx = (adjustedYear + adjustedYear / 4 - adjustedYear / 100 + adjustedYear / 400 + t[month - 1] + day) % 7
-
-                    val dayLabel = daysOfWeekLabels[dayOfWeekIdx]
-
-                    // Перетворюємо індекс для сортування (щоб Понеділок був 1, а Неділя 7)
-                    val sortIndex = if (dayOfWeekIdx == 0) 7 else dayOfWeekIdx
-
-                    dayPointsMap[sortIndex] = Pair(dayLabel, averageValue)
+    private fun observeLiveUpdates() {
+        viewModelScope.launch {
+            repository.observeTelemetry().collect { data ->
+                if (data.macAddress.equals(macAddress, ignoreCase = true)) {
+                    _uiState.update {
+                        it.copy(
+                            liveTemperature = data.temperature,
+                            liveHumidity = data.humidity,
+                            liveSocketState = data.socketState
+                        )
+                    }
                 }
             }
         }
-
-        val resultPoints = mutableListOf<ChartPoint>()
-        var fakeTimestamp = 0L
-
-        // Проходимо по порядку від Пн (1) до Нд (7) і додаємо лише ті дні, які є в базі
-        for (i in 1..7) {
-            val data = dayPointsMap[i]
-            if (data != null) {
-                resultPoints.add(
-                    ChartPoint(
-                        xLabel = data.first, // Сюди запишеться "Пн", "Вв", "Ср"...
-                        value = data.second, // Середнє арифметичне
-                        timestamp = fakeTimestamp++
-                    )
-                )
-            }
-        }
-
-        return resultPoints
     }
 
-    private fun aggregateGenericData(rawTelemetry: List<org.hataplus.project.models.TelemetryResponse>, period: String): List<ChartPoint> {
-        return rawTelemetry.map {
-            ChartPoint(
-                xLabel = formatLabelWithStrings(it.time, period),
-                value = it.value,
-                timestamp = parseStringToFakeLong(it.time)
-            )
-        }.sortedBy { it.timestamp }
-    }
-
-    private fun parseStringToFakeLong(timeStr: String): Long {
+    private fun formatLabel(time: String, period: String): String {
         return try {
-            val digits = timeStr.filter { it.isDigit() }
-            digits.toLong()
+            if (period == "D") time.substringAfter("T").take(5)
+            else time.substringBefore("T").split("-").let { "${it[2]}.${it[1]}" }
         } catch (e: Exception) {
-            kotlin.time.TimeSource.Monotonic.markNow().elapsedNow().inWholeMilliseconds
+            time.take(5)
         }
     }
 
-    private fun formatLabelWithStrings(timeStr: String, period: String): String {
-        return try {
-            if (timeStr.contains("T")) {
-                val datePart = timeStr.substringBefore("T")
-                val timePart = timeStr.substringAfter("T")
+    fun toggleSocket(currentState: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val newPayload = if (currentState) "OFF" else "ON"
+            val success = repository.sendCommand(deviceId, "TOGGLE", newPayload)
 
-                if (period == "D") {
-                    timePart.take(5)
-                } else {
-                    val parts = datePart.split("-")
-                    if (parts.size == 3) "${parts[2]}.${parts[1]}" else datePart
-                }
+            if (success) {
+                _uiState.update { it.copy(liveSocketState = !currentState) }
             } else {
-                timeStr.take(5)
+                _uiState.update { it.copy(error = "Не вдалося відправити команду") }
             }
-        } catch (e: Exception) {
-            timeStr.take(5)
         }
     }
 }

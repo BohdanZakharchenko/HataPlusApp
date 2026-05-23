@@ -35,7 +35,7 @@ fun AddDeviceScreen(
     val types = listOf(
         "TEMPERATURE" to "🌡️",
         "LIGHTING" to "💡",
-        "POWER" to "🔌",
+        "SOCKET" to "🔌",
         "SECURITY" to "🛡️"
     )
 

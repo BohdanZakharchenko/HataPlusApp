@@ -14,12 +14,8 @@ import org.hataplus.project.viewmodel.DeviceAnalyticsViewModel
 
 @Composable
 fun App() {
-    println("!!!!!!!!!!!!LOG!!!!!!!!!!!!!!")
-
     MaterialTheme {
         val homeFacade = remember { ServiceLocatorImpl.provideHomeFacade() }
-
-        // Отримуємо репозиторій для екрану аналітики
         val telemetryRepository = remember { ServiceLocatorImpl.provideTelemetryRepository() }
 
         val scope = rememberCoroutineScope()
@@ -28,14 +24,10 @@ fun App() {
         var rooms by remember { mutableStateOf<List<RoomDto>>(emptyList()) }
         var devices by remember { mutableStateOf<List<DeviceWithTelemetry>>(emptyList()) }
 
-        // === СТАНИ ДЛЯ АНАЛІТИКИ ===
+        // Стани навігації
         var currentAnalyticsDevice by remember { mutableStateOf<DeviceWithTelemetry?>(null) }
         var showAnalytics by remember { mutableStateOf(false) }
-
-        // Стан для діалогу додавання кімнат
         var isAddRoomDialogOpen by remember { mutableStateOf(false) }
-
-        // Стан для переходу на екран додавання пристрою
         var isAddingDevice by remember { mutableStateOf(false) }
 
         // Завантаження даних
@@ -43,20 +35,17 @@ fun App() {
             if (currentRoom == null) {
                 rooms = homeFacade.getAllRooms()
             } else {
-                // 1. Завантажуємо початковий стан пристроїв з БД
                 devices = homeFacade.getDevicesInRoom(currentRoom!!.roomId!!)
 
-                // 2. Активуємо WebSocket і підписуємось на оновлення
                 homeFacade.observeTelemetry()
                     .onEach { liveData: EspDeviceData ->
-                        println("📱 Оновлення для MAC: ${liveData.macAddress}")
-
                         devices = devices.map { device ->
                             if (device.macAddress.equals(liveData.macAddress, ignoreCase = true)) {
                                 device.copy(
                                     lastTemperature = liveData.temperature,
                                     lastHumidity = liveData.humidity,
-                                    status = "online"
+                                    status = "online",
+                                    socketState = liveData.socketState
                                 )
                             } else device
                         }
@@ -68,16 +57,33 @@ fun App() {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box {
                 when {
-                    // ==================== ЕКРАН АНАЛІТИКИ ====================
-                    // Усередині when в App.kt
+                    // ==================== ЕКРАН ДОДАВАННЯ ПРИСТРОЮ ====================
+                    isAddingDevice -> {
+                        AddDeviceScreen(
+                            onRefreshDiscovered = { type ->
+                                homeFacade.getDiscoveredDevices(type)
+                            },
+                            onBackClick = { isAddingDevice = false },
+                            onDeviceConfigured = { name, type, mac ->
+                                scope.launch {
+                                    if (currentRoom != null) {
+                                        homeFacade.addDevice(name, type, mac, currentRoom!!.roomId!!)
+                                        devices = homeFacade.getDevicesInRoom(currentRoom!!.roomId!!)
+                                    }
+                                    isAddingDevice = false
+                                }
+                            }
+                        )
+                    }
+
                     // ==================== ЕКРАН АНАЛІТИКИ ====================
                     showAnalytics && currentAnalyticsDevice != null -> {
                         val device = currentAnalyticsDevice!!
-                        val mac = device.macAddress
 
-                        val analyticsViewModel = remember(mac) {
+                        val analyticsViewModel = remember(device.macAddress) {
                             DeviceAnalyticsViewModel(
-                                macAddress = mac,
+                                macAddress = device.macAddress,
+                                deviceId = device.deviceId,
                                 repository = telemetryRepository
                             )
                         }
@@ -85,11 +91,14 @@ fun App() {
                         val uiState by analyticsViewModel.uiState.collectAsState()
 
                         DeviceAnalyticsScreen(
-                            macAddress = mac,
+                            deviceName = device.name,
+                            deviceType = device.type,
+                            deviceId = device.deviceId,
+                            macAddress = device.macAddress,
+                            initialSocketState = device.socketState,
                             uiState = uiState,
-                            onPeriodSelected = { period ->
-                                analyticsViewModel.changePeriod(period)
-                            },
+                            onPeriodSelected = { analyticsViewModel.changePeriod(it) },
+                            onToggleSocket = { _, currentState -> analyticsViewModel.toggleSocket(currentState) },
                             onBackClick = {
                                 showAnalytics = false
                                 currentAnalyticsDevice = null
@@ -105,17 +114,16 @@ fun App() {
                             onBackClick = { currentRoom = null },
                             onAddDeviceClick = { isAddingDevice = true },
                             onDeviceAnalyticsClick = { device ->
-                                // Переходимо на аналітику тільки якщо пристрій підтримує її
                                 val typeUpper = device.type?.uppercase() ?: ""
-                                if (typeUpper.contains("TEMPERATURE") ||
+                                if (typeUpper.contains("SOCKET") ||
+                                    typeUpper.contains("TEMPERATURE") ||
                                     typeUpper.contains("SENSOR") ||
                                     typeUpper.contains("DHT")) {
 
                                     currentAnalyticsDevice = device
                                     showAnalytics = true
                                 } else {
-                                    // Можна показати повідомлення, що аналітика ще не реалізована
-                                    println("Аналітика для пристрою типу $typeUpper ще не реалізована")
+                                    println("⚠️ Аналітика для $typeUpper ще не реалізована")
                                 }
                             }
                         )

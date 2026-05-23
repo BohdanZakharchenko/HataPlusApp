@@ -9,11 +9,16 @@ import kotlin.reflect.KClass
 
 class DeviceAnalyticsViewModelFactory(
     private val repository: TelemetryRepository,
-    private val macAddress: String
+    private val macAddress: String,
+    private val deviceId: Int           // ← Додано
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T {
-        return DeviceAnalyticsViewModel(macAddress, repository) as T
+        return DeviceAnalyticsViewModel(
+            macAddress = macAddress,
+            deviceId = deviceId,
+            repository = repository
+        ) as T
     }
 }

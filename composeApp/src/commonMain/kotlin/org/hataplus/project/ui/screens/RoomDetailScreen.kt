@@ -26,7 +26,7 @@ fun RoomDetailScreen(
     devices: List<DeviceWithTelemetry>,
     onAddDeviceClick: () -> Unit,
     onBackClick: () -> Unit,
-    onDeviceAnalyticsClick: (DeviceWithTelemetry) -> Unit
+    onDeviceAnalyticsClick: (DeviceWithTelemetry) -> Unit   // ← Додано
 ) {
     Scaffold(
         topBar = {
@@ -53,10 +53,13 @@ fun RoomDetailScreen(
             )
 
             LazyColumn(modifier = Modifier.weight(1f)) {
-                items(devices, key = { it.macAddress }) { device ->
+                items(
+                    items = devices,
+                    key = { it.macAddress }
+                ) { device ->
                     DeviceListItem(
                         device = device,
-                        onAnalyticsClick = onDeviceAnalyticsClick
+                        onAnalyticsClick = onDeviceAnalyticsClick   // ← Передаємо
                     )
                 }
 
@@ -80,22 +83,23 @@ fun RoomDetailScreen(
 @Composable
 fun DeviceListItem(
     device: DeviceWithTelemetry,
-    onAnalyticsClick: (DeviceWithTelemetry) -> Unit
+    onAnalyticsClick: (DeviceWithTelemetry) -> Unit   // ← Додано параметр
 ) {
     val isOnline = device.status.equals("online", ignoreCase = true)
     val deviceTypeUpper = device.type?.uppercase() ?: ""
 
-    val isAnalyzable = when {
-        deviceTypeUpper.contains("TEMPERATURE") ||
-                deviceTypeUpper.contains("SENSOR") ||
-                deviceTypeUpper.contains("DHT") -> true
-        else -> false // Для розеток, ламп тощо можна пізніше розширити
-    }
+    val isAnalyzable = deviceTypeUpper.contains("SOCKET") ||
+            deviceTypeUpper.contains("TEMPERATURE") ||
+            deviceTypeUpper.contains("SENSOR") ||
+            deviceTypeUpper.contains("DHT")
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 4.dp)
+            .clickable(enabled = isAnalyzable) {          // ← Клік на всю картку
+                onAnalyticsClick(device)
+            },
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isOnline) Color.White else Color(0xFFF5F5F5)
@@ -105,6 +109,7 @@ fun DeviceListItem(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Індикатор статусу
             Box(
                 Modifier
                     .size(40.dp)
@@ -139,10 +144,14 @@ fun DeviceListItem(
                 }
             }
 
-            // Кнопка аналітики
+            // Кнопка аналітики (якщо пристрій підтримує)
             if (isAnalyzable && isOnline) {
                 IconButton(onClick = { onAnalyticsClick(device) }) {
-                    Icon(Icons.Default.Analytics, contentDescription = "Аналітика", tint = Color(0xFF1976D2))
+                    Icon(
+                        Icons.Default.Analytics,
+                        contentDescription = "Аналітика",
+                        tint = Color(0xFF1976D2)
+                    )
                 }
             }
         }

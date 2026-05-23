@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import org.hataplus.project.AppConfig
 import org.hataplus.project.domain.TelemetryRepository
 import org.hataplus.project.domain.TelemetryData
+import org.hataplus.project.models.DeviceCommandRequest
 import org.hataplus.project.models.RoomDto
 import org.hataplus.project.models.DeviceWithTelemetry
 import org.hataplus.project.models.EspDeviceData
@@ -115,5 +116,14 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
             e.printStackTrace()
             emptyList()
         }
+    }
+
+    override suspend fun sendCommand(deviceId: Int, command: String, payload: String): Boolean {
+        val request = DeviceCommandRequest(
+            deviceId = deviceId,
+            command = command,
+            payload = payload
+        )
+        return apiClient.sendDeviceCommand(request)
     }
 }

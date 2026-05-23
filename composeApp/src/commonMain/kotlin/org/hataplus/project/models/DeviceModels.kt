@@ -1,7 +1,7 @@
 package org.hataplus.project.models
 
-
 import kotlinx.serialization.Serializable
+
 @Serializable
 data class DeviceDto(
     val deviceId: Int? = null,
@@ -17,17 +17,17 @@ data class DeviceWithTelemetry(
     val deviceId: Int = 0,
     val name: String = "",
     val type: String = "",
-    val macAddress: String = "", // ДОДАЙТЕ ЦЕЙ РЯДОК
+    val macAddress: String = "",
     val status: String = "Unknown",
     val lastTemperature: Double? = null,
     val lastHumidity: Double? = null,
-    val socketState: Boolean? = null
+    val socketState: Boolean? = null   // ← Важливо для розеток
 )
 
 @Serializable
 data class DeviceCommandRequest(
     val deviceId: Int,
-    val command: String, // "TOGGLE", "SET_TIMER"[cite: 1]
+    val command: String,
     val payload: String
 )
 
