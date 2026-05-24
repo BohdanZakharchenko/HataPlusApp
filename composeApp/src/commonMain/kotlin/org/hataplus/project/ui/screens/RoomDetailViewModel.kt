@@ -2,7 +2,6 @@ package org.hataplus.project.ui.screens
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import org.hataplus.project.domain.TelemetryRepository
@@ -13,7 +12,6 @@ class RoomDetailViewModel(
     private val roomId: Int
 ) : ViewModel() {
 
-    // Головне джерело істини для UI
     private val _devices = MutableStateFlow<List<DeviceWithTelemetry>>(emptyList())
     val uiState: StateFlow<List<DeviceWithTelemetry>> = _devices.asStateFlow()
 
@@ -44,20 +42,21 @@ class RoomDetailViewModel(
                         return@collect
                     }
 
-                    println("📱 Додаток отримав дані: MAC=${liveData.macAddress}, T=${liveData.temperature}")
+                    println("📱 Оновлення для MAC=${liveData.macAddress}, socketState=${liveData.socketState}")
 
                     _devices.update { currentList ->
-                        val updated = currentList.map { device ->
+                        currentList.map { device ->
                             if (device.macAddress.equals(liveData.macAddress, ignoreCase = true)) {
-                                println("✨ Оновлюємо UI для пристрою ${device.name}")
+                                println("✨ Оновлюємо UI: ${device.name} → socketState=${liveData.socketState}")
+
                                 device.copy(
                                     lastTemperature = liveData.temperature,
                                     lastHumidity = liveData.humidity,
-                                    status = "online"
+                                    status = "online",
+                                    socketState = liveData.socketState ?: device.socketState  // ← Важливо!
                                 )
                             } else device
                         }
-                        updated
                     }
                 }
         }
