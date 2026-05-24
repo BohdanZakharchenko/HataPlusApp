@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -35,6 +37,7 @@ fun DeviceAnalyticsScreen(
     uiState: AnalyticsUiState,
     onPeriodSelected: (String) -> Unit,
     onToggleSocket: (Int, Boolean) -> Unit,
+    onScheduleTimer: (Int, String, String) -> Unit,
     onBackClick: () -> Unit
 ) {
     val isSocket = deviceType.equals("SOCKET", ignoreCase = true)
@@ -47,10 +50,7 @@ fun DeviceAnalyticsScreen(
                     IconButton(onClick = onBackClick) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
+                }
             )
         }
     ) { paddingValues ->
@@ -58,7 +58,8 @@ fun DeviceAnalyticsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(16.dp),
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),   // ← Додано скрол
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -73,7 +74,8 @@ fun DeviceAnalyticsScreen(
                 RenderSocketControls(
                     deviceId = deviceId,
                     currentState = uiState.liveSocketState ?: initialSocketState ?: false,
-                    onToggleSocket = onToggleSocket
+                    onToggleSocket = onToggleSocket,
+                    onScheduleTimer = onScheduleTimer
                 )
             } else {
                 RenderSensorAnalytics(
@@ -89,37 +91,100 @@ fun DeviceAnalyticsScreen(
 private fun RenderSocketControls(
     deviceId: Int,
     currentState: Boolean,
-    onToggleSocket: (Int, Boolean) -> Unit
+    onToggleSocket: (Int, Boolean) -> Unit,
+    onScheduleTimer: (Int, String, String) -> Unit
 ) {
-    Spacer(modifier = Modifier.height(64.dp))
+    Spacer(modifier = Modifier.height(32.dp))
 
     Text(
         text = if (currentState) "Пристрій увімкнено" else "Пристрій вимкнено",
-        style = MaterialTheme.typography.headlineMedium,
+        style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.Bold,
         color = if (currentState) Color(0xFF4CAF50) else Color.Gray
     )
 
-    Spacer(modifier = Modifier.height(48.dp))
+    Spacer(modifier = Modifier.height(32.dp))
 
+    // Основна кнопка (зменшена)
     FilledIconButton(
         onClick = { onToggleSocket(deviceId, currentState) },
-        modifier = Modifier.size(180.dp),
+        modifier = Modifier.size(140.dp),           // ← Зменшив
         shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = if (currentState) Color(0xFF4CAF50) else Color(0xFFE0E0E0),
-            contentColor = if (currentState) Color.White else Color.DarkGray
+            containerColor = if (currentState) Color(0xFF4CAF50) else Color(0xFFE0E0E0)
         )
     ) {
         Icon(
-            imageVector = Icons.Default.PowerSettingsNew,
-            contentDescription = "Перемикач",
-            modifier = Modifier.size(80.dp)
+            Icons.Default.PowerSettingsNew,
+            contentDescription = null,
+            modifier = Modifier.size(65.dp)         // ← Зменшив іконку
         )
     }
 
-    Spacer(modifier = Modifier.height(24.dp))
-    Text("Натисніть, щоб змінити стан", color = Color.Gray)
+    Spacer(modifier = Modifier.height(40.dp))
+
+    // === ТАЙМЕР ===
+    Text(
+        text = "Запланувати дію",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Medium
+    )
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    var selectedAction by remember { mutableStateOf<String?>(null) }
+    var timeInput by remember { mutableStateOf("22:30") }
+
+    // Toggle кнопки
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilterChip(
+            selected = selectedAction == "ON",
+            onClick = { selectedAction = if (selectedAction == "ON") null else "ON" },
+            label = { Text("Увімкнути") },
+            modifier = Modifier.weight(1f)
+        )
+
+        FilterChip(
+            selected = selectedAction == "OFF",
+            onClick = { selectedAction = if (selectedAction == "OFF") null else "OFF" },
+            label = { Text("Вимкнути") },
+            modifier = Modifier.weight(1f)
+        )
+    }
+
+    // Поле часу + кнопка (з'являється після вибору)
+    if (selectedAction != null) {
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = timeInput,
+                onValueChange = { if (it.length <= 5) timeInput = it },
+                label = { Text("Час (HH:mm)") },
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Button(
+                onClick = {
+                    onScheduleTimer(deviceId, selectedAction!!, timeInput)
+                    selectedAction = null
+                }
+            ) {
+                Text("OK")
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(32.dp))
 }
 
 @Composable
@@ -127,7 +192,6 @@ private fun RenderSensorAnalytics(
     uiState: AnalyticsUiState,
     onPeriodSelected: (String) -> Unit
 ) {
-    // Періоди
     val periods = listOf("D" to "День", "W" to "Тиждень", "M" to "Місяць", "Y" to "Рік")
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -157,7 +221,7 @@ private fun RenderSensorAnalytics(
         val color = Color(0xFF1976D2)
 
         if (points.isEmpty()) {
-            Text("Немає даних", color = Color.Gray)
+            Text("Немає даних за цей період", color = Color.Gray)
         } else {
             KmpIsolatedChart(
                 points = points,
@@ -165,7 +229,7 @@ private fun RenderSensorAnalytics(
                 lineChartColor = color,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(320.dp)
+                    .height(340.dp)
                     .background(Color.White, RoundedCornerShape(12.dp))
                     .padding(8.dp)
             )
@@ -173,6 +237,7 @@ private fun RenderSensorAnalytics(
     }
 }
 
+// KmpIsolatedChart залишається без змін
 @Composable
 fun KmpIsolatedChart(
     points: List<ChartPoint>,
@@ -199,7 +264,6 @@ fun KmpIsolatedChart(
         val min = (values.minOrNull() ?: 0f) * 0.95f
         val range = if (max == min) 1f else max - min
 
-        // Grid
         for (i in 0..4) {
             val y = top + h * (1 - i / 4f)
             drawLine(Color.LightGray, Offset(left, y), Offset(size.width - right, y), 1.5f)
@@ -212,12 +276,10 @@ fun KmpIsolatedChart(
             Offset(x, y)
         }
 
-        // Line
         for (i in 0 until offsets.size - 1) {
             drawLine(lineChartColor, offsets[i], offsets[i + 1], strokeWidth = 5f, cap = StrokeCap.Round)
         }
 
-        // Points
         offsets.forEach { drawCircle(lineChartColor, 6f, it) }
     }
 }

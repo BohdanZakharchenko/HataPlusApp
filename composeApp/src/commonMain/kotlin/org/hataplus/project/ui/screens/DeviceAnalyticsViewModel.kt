@@ -45,20 +45,22 @@ class DeviceAnalyticsViewModel(
 
     private fun loadHistory(period: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 val history = repository.getDeviceHistory(macAddress, period)
 
-                val temp = history.filter { it.type.equals("TEMPERATURE", ignoreCase = true) }
+                val tempPoints = history
+                    .filter { it.type.equals("TEMPERATURE", ignoreCase = true) }
                     .map { ChartPoint(formatLabel(it.time, period), it.value) }
 
-                val hum = history.filter { it.type.equals("HUMIDITY", ignoreCase = true) }
+                val humPoints = history
+                    .filter { it.type.equals("HUMIDITY", ignoreCase = true) }
                     .map { ChartPoint(formatLabel(it.time, period), it.value) }
 
                 _uiState.update {
                     it.copy(
-                        temperaturePoints = temp,
-                        humidityPoints = hum,
+                        temperaturePoints = tempPoints,
+                        humidityPoints = humPoints,
                         isLoading = false
                     )
                 }
@@ -102,6 +104,32 @@ class DeviceAnalyticsViewModel(
                 _uiState.update { it.copy(liveSocketState = !currentState) }
             } else {
                 _uiState.update { it.copy(error = "Не вдалося відправити команду") }
+            }
+        }
+    }
+
+    fun scheduleTimer(deviceId: Int, action: String, timeStr: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val parts = timeStr.split(":").mapNotNull { it.toIntOrNull() }
+            if (parts.size != 2) {
+                _uiState.update { it.copy(error = "Невірний формат часу (HH:mm)") }
+                return@launch
+            }
+
+            val hour = parts[0]
+            val minute = parts[1]
+
+            val success = repository.sendCommand(
+                deviceId = deviceId,
+                command = "SCHEDULE",
+                payload = "$action|$hour:$minute"
+            )
+
+            if (success) {
+                println("✅ Таймер заплановано: $action о $hour:$minute")
+                _uiState.update { it.copy(error = null) }
+            } else {
+                _uiState.update { it.copy(error = "Не вдалося запланувати таймер") }
             }
         }
     }

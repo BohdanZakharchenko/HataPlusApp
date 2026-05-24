@@ -24,13 +24,11 @@ fun App() {
         var rooms by remember { mutableStateOf<List<RoomDto>>(emptyList()) }
         var devices by remember { mutableStateOf<List<DeviceWithTelemetry>>(emptyList()) }
 
-        // Стани навігації
         var currentAnalyticsDevice by remember { mutableStateOf<DeviceWithTelemetry?>(null) }
         var showAnalytics by remember { mutableStateOf(false) }
         var isAddRoomDialogOpen by remember { mutableStateOf(false) }
         var isAddingDevice by remember { mutableStateOf(false) }
 
-        // Завантаження даних
         LaunchedEffect(currentRoom) {
             if (currentRoom == null) {
                 rooms = homeFacade.getAllRooms()
@@ -57,12 +55,9 @@ fun App() {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box {
                 when {
-                    // ==================== ЕКРАН ДОДАВАННЯ ПРИСТРОЮ ====================
                     isAddingDevice -> {
                         AddDeviceScreen(
-                            onRefreshDiscovered = { type ->
-                                homeFacade.getDiscoveredDevices(type)
-                            },
+                            onRefreshDiscovered = { type -> homeFacade.getDiscoveredDevices(type) },
                             onBackClick = { isAddingDevice = false },
                             onDeviceConfigured = { name, type, mac ->
                                 scope.launch {
@@ -76,7 +71,6 @@ fun App() {
                         )
                     }
 
-                    // ==================== ЕКРАН АНАЛІТИКИ ====================
                     showAnalytics && currentAnalyticsDevice != null -> {
                         val device = currentAnalyticsDevice!!
 
@@ -99,6 +93,7 @@ fun App() {
                             uiState = uiState,
                             onPeriodSelected = { analyticsViewModel.changePeriod(it) },
                             onToggleSocket = { _, currentState -> analyticsViewModel.toggleSocket(currentState) },
+                            onScheduleTimer = { id, action, time -> analyticsViewModel.scheduleTimer(id, action, time) }, // ← Додано
                             onBackClick = {
                                 showAnalytics = false
                                 currentAnalyticsDevice = null
@@ -106,7 +101,6 @@ fun App() {
                         )
                     }
 
-                    // ==================== ЕКРАН ДЕТАЛЕЙ КІМНАТИ ====================
                     currentRoom != null -> {
                         RoomDetailScreen(
                             roomName = currentRoom!!.name,
@@ -129,7 +123,6 @@ fun App() {
                         )
                     }
 
-                    // ==================== ГОЛОВНИЙ ЕКРАН ====================
                     else -> {
                         HomeScreen(
                             rooms = rooms,
@@ -139,7 +132,6 @@ fun App() {
                     }
                 }
 
-                // Діалог додавання кімнати
                 if (isAddRoomDialogOpen) {
                     AddItemDialog(
                         isRoom = true,
