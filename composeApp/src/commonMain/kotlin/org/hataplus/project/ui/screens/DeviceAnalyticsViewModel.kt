@@ -74,11 +74,19 @@ class DeviceAnalyticsViewModel(
         viewModelScope.launch {
             repository.observeTelemetry().collect { data ->
                 if (data.macAddress.equals(macAddress, ignoreCase = true)) {
-                    _uiState.update {
-                        it.copy(
+                    val newSocketState = when {
+                        data.socketState != null -> data.socketState
+                        data.state != null -> data.state.uppercase() == "ON"
+                        else -> null
+                    }
+
+                    println("📱 [ViewModel] Оновлення стану розетки: $newSocketState (отримано socketState=${data.socketState}, state=${data.state})")
+
+                    _uiState.update { current ->
+                        current.copy(
                             liveTemperature = data.temperature,
                             liveHumidity = data.humidity,
-                            liveSocketState = data.socketState
+                            liveSocketState = newSocketState
                         )
                     }
                 }
