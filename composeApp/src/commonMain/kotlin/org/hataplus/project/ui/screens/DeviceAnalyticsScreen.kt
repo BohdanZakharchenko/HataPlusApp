@@ -1,5 +1,6 @@
 package org.hataplus.project.ui.screens
 
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -59,16 +60,39 @@ fun DeviceAnalyticsScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .padding(16.dp)
-                .verticalScroll(rememberScrollState()),   // ← Додано скрол
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = "MAC: $macAddress",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.Gray
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
+            if (!isSocket) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    Card(colors = CardDefaults.cardColors(Color(0xFFE3F2FD))) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text("Температура", color = Color.Gray)
+                            Text(
+                                uiState.liveTemperature?.let { "${it.toInt()}°C" } ?: "--°C",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1976D2)
+                            )
+                        }
+                    }
+                    Card(colors = CardDefaults.cardColors(Color(0xFFE1F5FE))) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text("Вологість", color = Color.Gray)
+                            Text(
+                                uiState.liveHumidity?.let { "${it.toInt()}%" } ?: "--%",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0288D1)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
             if (isSocket) {
                 RenderSocketControls(
@@ -187,49 +211,56 @@ private fun RenderSocketControls(
     Spacer(modifier = Modifier.height(32.dp))
 }
 
+// ==================== SENSOR ANALYTICS ====================
 @Composable
 private fun RenderSensorAnalytics(
     uiState: AnalyticsUiState,
     onPeriodSelected: (String) -> Unit
 ) {
-    val periods = listOf("D" to "День", "W" to "Тиждень", "M" to "Місяць", "Y" to "Рік")
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
-        periods.forEach { (code, label) ->
-            val selected = uiState.selectedPeriod == code
-            Button(
+    val periods = listOf("D" to "День", "W" to "Тиждень", "M" to "Місяць")
+
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        periods.forEachIndexed { index, (code, label) ->
+            SegmentedButton(
+                selected = uiState.selectedPeriod == code,
                 onClick = { onPeriodSelected(code) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (selected) MaterialTheme.colorScheme.primary else Color.LightGray
-                )
+                shape = SegmentedButtonDefaults.itemShape(index, periods.size)
             ) {
-                Text(label, color = if (selected) Color.White else Color.Black)
+                Text(label)
             }
         }
     }
 
-    Spacer(modifier = Modifier.height(24.dp))
+    Spacer(modifier = Modifier.height(20.dp))
 
     if (uiState.isLoading) {
         CircularProgressIndicator()
     } else if (uiState.error != null) {
         Text("Помилка: ${uiState.error}", color = Color.Red)
     } else {
-        val points = if (uiState.temperaturePoints.isNotEmpty()) uiState.temperaturePoints else uiState.humidityPoints
-        val color = Color(0xFF1976D2)
+        val isTempTab = true // можна зробити таби, але поки один графік на температуру, інший на вологість
 
-        if (points.isEmpty()) {
-            Text("Немає даних за цей період", color = Color.Gray)
-        } else {
+        Column {
+            Text("Температура (°C)", style = MaterialTheme.typography.titleMedium)
             KmpIsolatedChart(
-                points = points,
-                isTemperatureMode = true,
-                lineChartColor = color,
+                points = uiState.temperaturePoints,
+                lineChartColor = Color(0xFF1976D2),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(340.dp)
+                    .height(280.dp)
+                    .background(Color.White, RoundedCornerShape(12.dp))
+                    .padding(8.dp)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text("Вологість (%)", style = MaterialTheme.typography.titleMedium)
+            KmpIsolatedChart(
+                points = uiState.humidityPoints,
+                lineChartColor = Color(0xFF0288D1),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(280.dp)
                     .background(Color.White, RoundedCornerShape(12.dp))
                     .padding(8.dp)
             )
@@ -237,49 +268,68 @@ private fun RenderSensorAnalytics(
     }
 }
 
-// KmpIsolatedChart залишається без змін
+// ==================== ПОКРАЩЕНИЙ ГРАФІК ====================
 @Composable
 fun KmpIsolatedChart(
     points: List<ChartPoint>,
-    isTemperatureMode: Boolean,
     lineChartColor: Color,
     modifier: Modifier = Modifier
 ) {
     val textMeasurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(color = Color.DarkGray, fontSize = 11.sp, fontWeight = FontWeight.Medium)
 
     Canvas(modifier = modifier) {
         if (points.isEmpty()) return@Canvas
 
-        val left = 70f
+        val left = 60f
         val right = 30f
-        val top = 40f
-        val bottom = 60f
+        val top = 30f
+        val bottom = 50f
 
         val w = size.width - left - right
         val h = size.height - top - bottom
 
         val values = points.map { it.value.toFloat() }
-        val max = (values.maxOrNull() ?: 100f) * 1.05f
-        val min = (values.minOrNull() ?: 0f) * 0.95f
+        val max = (values.maxOrNull() ?: 100f) * 1.08f
+        val min = (values.minOrNull() ?: 0f) * 0.92f
         val range = if (max == min) 1f else max - min
 
-        for (i in 0..4) {
-            val y = top + h * (1 - i / 4f)
-            drawLine(Color.LightGray, Offset(left, y), Offset(size.width - right, y), 1.5f)
-            drawText(textMeasurer, "${(min + range * i / 4f).toInt()}", Offset(10f, y - 10f), labelStyle)
+        // Сітка
+        for (i in 0..5) {
+            val y = top + h * (1 - i / 5f)
+            drawLine(Color(0xFFE0E0E0), Offset(left, y), Offset(size.width - right, y), 1f)
+            drawText(textMeasurer, "${(min + range * i / 5f).toInt()}", Offset(8f, y - 8f),
+                TextStyle(color = Color.Gray, fontSize = 10.sp))
         }
 
+        // Точки
         val offsets = points.mapIndexed { index, point ->
-            val x = left + (index.toFloat() / (points.size - 1)) * w
+            val x = left + (index.toFloat() / (points.size - 1).coerceAtLeast(1)) * w
             val y = top + h * (1 - ((point.value.toFloat() - min) / range))
             Offset(x, y)
         }
 
+        // Лінія
         for (i in 0 until offsets.size - 1) {
-            drawLine(lineChartColor, offsets[i], offsets[i + 1], strokeWidth = 5f, cap = StrokeCap.Round)
+            drawLine(lineChartColor, offsets[i], offsets[i + 1], strokeWidth = 4f, cap = StrokeCap.Round)
         }
 
-        offsets.forEach { drawCircle(lineChartColor, 6f, it) }
+        // Точки
+        offsets.forEach { drawCircle(lineChartColor, 5f, it) }
+
+        // Підписи по X (адаптивно)
+        if (points.size > 1) {
+            val step = (points.size / 6).coerceAtLeast(1)
+            points.forEachIndexed { index, point ->
+                if (index % step == 0 || index == points.size - 1) {
+                    val textLayout = textMeasurer.measure(point.xLabel, style = TextStyle(fontSize = 10.sp))
+                    drawText(
+                        textMeasurer = textMeasurer,
+                        text = point.xLabel,
+                        topLeft = Offset(offsets[index].x - textLayout.size.width / 2, size.height - 28f),
+                        style = TextStyle(color = Color.Gray, fontSize = 10.sp)
+                    )
+                }
+            }
+        }
     }
 }
