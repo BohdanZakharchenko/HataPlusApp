@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.TextStyle
@@ -290,15 +291,15 @@ fun KmpIsolatedChart(
         val left = 55f
         val right = 25f
         val top = 30f
-        val bottom = 55f
+        val bottom = 70f  // збільшив для вертикальних підписів
 
         val w = size.width - left - right
         val h = size.height - top - bottom
 
         val values = processedPoints.map { it.value.toFloat() }
-        val max = (values.maxOrNull() ?: 100f) * 1.08f
-        val min = (values.minOrNull() ?: 0f) * 0.92f
-        val range = if (max == min) 1f else max - min
+        val max = (values.maxOrNull() ?: 100f) * 1.1f
+        val min = 0f
+        val range = max - min
 
         // Сітка Y
         for (i in 0..5) {
@@ -312,44 +313,49 @@ fun KmpIsolatedChart(
             )
         }
 
+        val barWidth = w / processedPoints.size * 0.7f
         val offsets = processedPoints.mapIndexed { index, point ->
             val x = left + (index.toFloat() / (processedPoints.size - 1).coerceAtLeast(1)) * w
-            val y = top + h * (1 - ((point.value.toFloat() - min) / range))
-            Offset(x, y)
+            val barHeight = ((point.value.toFloat() - min) / range) * h
+            val y = top + h - barHeight
+            Triple(x, y, barHeight)
         }
 
-        // Лінія
-        for (i in 0 until offsets.size - 1) {
-            drawLine(lineChartColor, offsets[i], offsets[i + 1], strokeWidth = 4f, cap = StrokeCap.Round)
+        // Малюємо стовпчики
+        offsets.forEach { (x, y, barHeight) ->
+            drawRect(
+                color = lineChartColor,
+                topLeft = Offset(x - barWidth / 2, y),
+                size = Size(barWidth, barHeight)
+            )
         }
 
-        // Точки
-        offsets.forEach { drawCircle(lineChartColor, 4.5f, it) }
-
-        // Фіксовані підписи для дня
+        // Підписи по X (вертикально)
         if (period == "D") {
             val hours = listOf(0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22)
             hours.forEach { hour ->
                 val index = hour / 2
-                if (index < processedPoints.size) {
-                    val label = if (hour < 10) "0$hour:00" else "$hour:00"
+                if (index < offsets.size) {
+                    val (x, _, _) = offsets[index]
+                    val label = if (hour < 10) "0$hour" else "$hour"
+
                     drawText(
                         textMeasurer = textMeasurer,
                         text = label,
-                        topLeft = Offset(offsets[index].x - 18f, size.height - 32f),
-                        style = TextStyle(color = Color.Gray, fontSize = 9.sp)
+                        topLeft = Offset(x - 8f, size.height - 28f),
+                        style = TextStyle(color = Color.Gray, fontSize = 10.sp)
                     )
                 }
             }
         } else {
-            // Для тижня і місяця
+            // Для тижня і місяця — горизонтальні підписи
             val step = (processedPoints.size / 6).coerceAtLeast(1)
             processedPoints.forEachIndexed { index, point ->
                 if (index % step == 0 || index == processedPoints.size - 1) {
                     drawText(
                         textMeasurer = textMeasurer,
                         text = point.xLabel,
-                        topLeft = Offset(offsets[index].x - 18f, size.height - 32f),
+                        topLeft = Offset(offsets[index].first - 18f, size.height - 32f),
                         style = TextStyle(color = Color.Gray, fontSize = 9.sp)
                     )
                 }
@@ -358,19 +364,18 @@ fun KmpIsolatedChart(
     }
 }
 
-// === АГРЕГАЦІЯ ПО ГОДИНАХ З ФІКСОВАНОЮ ШКАЛОЮ ===
+// === АГРЕГАЦІЯ ПО ГОДИНАХ ===
 private fun aggregateByHour(points: List<ChartPoint>): List<ChartPoint> {
     if (points.isEmpty()) return emptyList()
 
     val hourly = mutableMapOf<Int, MutableList<Double>>()
 
     points.forEach { point ->
-        val hourStr = point.xLabel.take(2)
-        val hour = hourStr.toIntOrNull() ?: 0
+        val hour = point.xLabel.take(2).toIntOrNull() ?: 0
         hourly.getOrPut(hour) { mutableListOf() }.add(point.value)
     }
 
-    // Створюємо фіксований список від 00 до 22 з кроком 2 години
+    // Фіксовані години від 00 до 22 з кроком 2
     return (0..22 step 2).map { hour ->
         val values = hourly[hour] ?: emptyList()
         val avg = if (values.isNotEmpty()) values.average() else 0.0
