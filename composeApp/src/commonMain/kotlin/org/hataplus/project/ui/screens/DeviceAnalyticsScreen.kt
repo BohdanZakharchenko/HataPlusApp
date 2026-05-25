@@ -238,16 +238,15 @@ private fun RenderSensorAnalytics(
     } else if (uiState.error != null) {
         Text("Помилка: ${uiState.error}", color = Color.Red)
     } else {
-        val isTempTab = true // можна зробити таби, але поки один графік на температуру, інший на вологість
-
         Column {
             Text("Температура (°C)", style = MaterialTheme.typography.titleMedium)
             KmpIsolatedChart(
                 points = uiState.temperaturePoints,
                 lineChartColor = Color(0xFF1976D2),
+                period = uiState.selectedPeriod,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(280.dp)
+                    .height(260.dp)
                     .background(Color.White, RoundedCornerShape(12.dp))
                     .padding(8.dp)
             )
@@ -258,9 +257,10 @@ private fun RenderSensorAnalytics(
             KmpIsolatedChart(
                 points = uiState.humidityPoints,
                 lineChartColor = Color(0xFF0288D1),
+                period = uiState.selectedPeriod,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(280.dp)
+                    .height(260.dp)
                     .background(Color.White, RoundedCornerShape(12.dp))
                     .padding(8.dp)
             )
@@ -273,37 +273,47 @@ private fun RenderSensorAnalytics(
 fun KmpIsolatedChart(
     points: List<ChartPoint>,
     lineChartColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    period: String = "D"
 ) {
     val textMeasurer = rememberTextMeasurer()
 
-    Canvas(modifier = modifier) {
-        if (points.isEmpty()) return@Canvas
+    val processedPoints = if (period == "D" && points.isNotEmpty()) {
+        aggregateByHour(points)
+    } else {
+        points
+    }
 
-        val left = 60f
-        val right = 30f
+    Canvas(modifier = modifier) {
+        if (processedPoints.isEmpty()) return@Canvas
+
+        val left = 55f
+        val right = 25f
         val top = 30f
-        val bottom = 50f
+        val bottom = 55f
 
         val w = size.width - left - right
         val h = size.height - top - bottom
 
-        val values = points.map { it.value.toFloat() }
+        val values = processedPoints.map { it.value.toFloat() }
         val max = (values.maxOrNull() ?: 100f) * 1.08f
         val min = (values.minOrNull() ?: 0f) * 0.92f
         val range = if (max == min) 1f else max - min
 
-        // Сітка
+        // Сітка Y
         for (i in 0..5) {
             val y = top + h * (1 - i / 5f)
             drawLine(Color(0xFFE0E0E0), Offset(left, y), Offset(size.width - right, y), 1f)
-            drawText(textMeasurer, "${(min + range * i / 5f).toInt()}", Offset(8f, y - 8f),
-                TextStyle(color = Color.Gray, fontSize = 10.sp))
+            drawText(
+                textMeasurer,
+                "${(min + range * i / 5f).toInt()}",
+                Offset(8f, y - 8f),
+                TextStyle(color = Color.Gray, fontSize = 10.sp)
+            )
         }
 
-        // Точки
-        val offsets = points.mapIndexed { index, point ->
-            val x = left + (index.toFloat() / (points.size - 1).coerceAtLeast(1)) * w
+        val offsets = processedPoints.mapIndexed { index, point ->
+            val x = left + (index.toFloat() / (processedPoints.size - 1).coerceAtLeast(1)) * w
             val y = top + h * (1 - ((point.value.toFloat() - min) / range))
             Offset(x, y)
         }
@@ -314,22 +324,60 @@ fun KmpIsolatedChart(
         }
 
         // Точки
-        offsets.forEach { drawCircle(lineChartColor, 5f, it) }
+        offsets.forEach { drawCircle(lineChartColor, 4.5f, it) }
 
-        // Підписи по X (адаптивно)
-        if (points.size > 1) {
-            val step = (points.size / 6).coerceAtLeast(1)
-            points.forEachIndexed { index, point ->
-                if (index % step == 0 || index == points.size - 1) {
-                    val textLayout = textMeasurer.measure(point.xLabel, style = TextStyle(fontSize = 10.sp))
+        // Фіксовані підписи для дня
+        if (period == "D") {
+            val hours = listOf(0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22)
+            hours.forEach { hour ->
+                val index = hour / 2
+                if (index < processedPoints.size) {
+                    val label = if (hour < 10) "0$hour:00" else "$hour:00"
+                    drawText(
+                        textMeasurer = textMeasurer,
+                        text = label,
+                        topLeft = Offset(offsets[index].x - 18f, size.height - 32f),
+                        style = TextStyle(color = Color.Gray, fontSize = 9.sp)
+                    )
+                }
+            }
+        } else {
+            // Для тижня і місяця
+            val step = (processedPoints.size / 6).coerceAtLeast(1)
+            processedPoints.forEachIndexed { index, point ->
+                if (index % step == 0 || index == processedPoints.size - 1) {
                     drawText(
                         textMeasurer = textMeasurer,
                         text = point.xLabel,
-                        topLeft = Offset(offsets[index].x - textLayout.size.width / 2, size.height - 28f),
-                        style = TextStyle(color = Color.Gray, fontSize = 10.sp)
+                        topLeft = Offset(offsets[index].x - 18f, size.height - 32f),
+                        style = TextStyle(color = Color.Gray, fontSize = 9.sp)
                     )
                 }
             }
         }
+    }
+}
+
+// === АГРЕГАЦІЯ ПО ГОДИНАХ З ФІКСОВАНОЮ ШКАЛОЮ ===
+private fun aggregateByHour(points: List<ChartPoint>): List<ChartPoint> {
+    if (points.isEmpty()) return emptyList()
+
+    val hourly = mutableMapOf<Int, MutableList<Double>>()
+
+    points.forEach { point ->
+        val hourStr = point.xLabel.take(2)
+        val hour = hourStr.toIntOrNull() ?: 0
+        hourly.getOrPut(hour) { mutableListOf() }.add(point.value)
+    }
+
+    // Створюємо фіксований список від 00 до 22 з кроком 2 години
+    return (0..22 step 2).map { hour ->
+        val values = hourly[hour] ?: emptyList()
+        val avg = if (values.isNotEmpty()) values.average() else 0.0
+
+        ChartPoint(
+            xLabel = if (hour < 10) "0$hour:00" else "$hour:00",
+            value = avg
+        )
     }
 }
