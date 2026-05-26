@@ -25,8 +25,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.Clock
+import kotlinx.datetime.*
 import org.hataplus.project.viewmodel.AnalyticsUiState
 import org.hataplus.project.viewmodel.ChartPoint
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -279,7 +284,7 @@ fun KmpIsolatedChart(
 ) {
     val textMeasurer = rememberTextMeasurer()
 
-    val processedPoints = if (period == "D" && points.isNotEmpty()) {
+    val processedPoints = if (period == "D") {
         aggregateByHour(points)
     } else {
         points
@@ -291,17 +296,17 @@ fun KmpIsolatedChart(
         val left = 55f
         val right = 25f
         val top = 30f
-        val bottom = 70f  // збільшив для вертикальних підписів
+        val bottom = 70f
 
         val w = size.width - left - right
         val h = size.height - top - bottom
 
         val values = processedPoints.map { it.value.toFloat() }
-        val max = (values.maxOrNull() ?: 100f) * 1.1f
+        val max = (values.maxOrNull() ?: 40f) * 1.12f
         val min = 0f
         val range = max - min
 
-        // Сітка Y
+        // Y сітка
         for (i in 0..5) {
             val y = top + h * (1 - i / 5f)
             drawLine(Color(0xFFE0E0E0), Offset(left, y), Offset(size.width - right, y), 1f)
@@ -313,15 +318,16 @@ fun KmpIsolatedChart(
             )
         }
 
-        val barWidth = w / processedPoints.size * 0.7f
+        val barWidth = (w / processedPoints.size.coerceAtLeast(1) * 0.65f).coerceAtMost(40f)
+
         val offsets = processedPoints.mapIndexed { index, point ->
-            val x = left + (index.toFloat() / (processedPoints.size - 1).coerceAtLeast(1)) * w
+            val x = left + index.toFloat() * (w / processedPoints.size.coerceAtLeast(1))
             val barHeight = ((point.value.toFloat() - min) / range) * h
             val y = top + h - barHeight
             Triple(x, y, barHeight)
         }
 
-        // Малюємо стовпчики
+        // Стовпчики
         offsets.forEach { (x, y, barHeight) ->
             drawRect(
                 color = lineChartColor,
@@ -330,59 +336,51 @@ fun KmpIsolatedChart(
             )
         }
 
-        // Підписи по X (вертикально)
-        if (period == "D") {
-            val hours = listOf(0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22)
-            hours.forEach { hour ->
-                val index = hour / 2
-                if (index < offsets.size) {
-                    val (x, _, _) = offsets[index]
-                    val label = if (hour < 10) "0$hour" else "$hour"
-
-                    drawText(
-                        textMeasurer = textMeasurer,
-                        text = label,
-                        topLeft = Offset(x - 8f, size.height - 28f),
-                        style = TextStyle(color = Color.Gray, fontSize = 10.sp)
-                    )
-                }
-            }
-        } else {
-            // Для тижня і місяця — горизонтальні підписи
-            val step = (processedPoints.size / 6).coerceAtLeast(1)
-            processedPoints.forEachIndexed { index, point ->
-                if (index % step == 0 || index == processedPoints.size - 1) {
-                    drawText(
-                        textMeasurer = textMeasurer,
-                        text = point.xLabel,
-                        topLeft = Offset(offsets[index].first - 18f, size.height - 32f),
-                        style = TextStyle(color = Color.Gray, fontSize = 9.sp)
-                    )
-                }
-            }
+        // Підписи X — тільки реальні години
+        processedPoints.forEachIndexed { index, point ->
+            val (x, _, _) = offsets[index]
+            drawText(
+                textMeasurer = textMeasurer,
+                text = point.xLabel,
+                topLeft = Offset(x - 18f, size.height - 32f),
+                style = TextStyle(color = Color.Gray, fontSize = 9.sp)
+            )
         }
     }
 }
 
 // === АГРЕГАЦІЯ ПО ГОДИНАХ ===
+// === АГРЕГАЦІЯ — ТІЛЬКИ РЕАЛЬНІ ГОДИНИ ===
+// === АГРЕГАЦІЯ — ТІЛЬКИ РЕАЛЬНІ ГОДИНИ СЬОГОДНІ ===
 private fun aggregateByHour(points: List<ChartPoint>): List<ChartPoint> {
     if (points.isEmpty()) return emptyList()
 
     val hourly = mutableMapOf<Int, MutableList<Double>>()
 
+    val today = kotlinx.datetime.LocalDate.Formats.ISO
+
     points.forEach { point ->
-        val hour = point.xLabel.take(2).toIntOrNull() ?: 0
+        val hour = point.xLabel.take(2).toIntOrNull() ?: return@forEach
+
+        // Фільтрація по сьогодні
+        if (point.timestamp != null) {
+            try {
+                val localDate = point.timestamp.toLocalDateTime(TimeZone.currentSystemDefault()).date
+                if (localDate != today) return@forEach
+            } catch (e: Exception) {
+                return@forEach
+            }
+        }
+
         hourly.getOrPut(hour) { mutableListOf() }.add(point.value)
     }
 
-    // Фіксовані години від 00 до 22 з кроком 2
-    return (0..22 step 2).map { hour ->
-        val values = hourly[hour] ?: emptyList()
-        val avg = if (values.isNotEmpty()) values.average() else 0.0
-
-        ChartPoint(
-            xLabel = if (hour < 10) "0$hour:00" else "$hour:00",
-            value = avg
-        )
-    }
+    return hourly.entries
+        .sortedBy { it.key }
+        .map { (hour, values) ->
+            ChartPoint(
+                xLabel = if (hour < 10) "0$hour:00" else "$hour:00",
+                value = values.average()
+            )
+        }
 }

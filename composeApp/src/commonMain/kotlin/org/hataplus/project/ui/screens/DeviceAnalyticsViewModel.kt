@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.datetime.*
 import org.hataplus.project.domain.TelemetryRepository
 
 data class AnalyticsUiState(
@@ -21,7 +22,8 @@ data class AnalyticsUiState(
 
 data class ChartPoint(
     val xLabel: String,
-    val value: Double
+    val value: Double,
+    val timestamp: Instant? = null   // Для фільтрації по даті
 )
 
 class DeviceAnalyticsViewModel(
@@ -51,11 +53,23 @@ class DeviceAnalyticsViewModel(
 
                 val tempPoints = history
                     .filter { it.type.equals("TEMPERATURE", ignoreCase = true) }
-                    .map { ChartPoint(formatLabel(it.time, period), it.value) }
+                    .map {
+                        ChartPoint(
+                            xLabel = formatLabel(it.time, period),
+                            value = it.value,
+                            timestamp = parseTimestamp(it.time)
+                        )
+                    }
 
                 val humPoints = history
                     .filter { it.type.equals("HUMIDITY", ignoreCase = true) }
-                    .map { ChartPoint(formatLabel(it.time, period), it.value) }
+                    .map {
+                        ChartPoint(
+                            xLabel = formatLabel(it.time, period),
+                            value = it.value,
+                            timestamp = parseTimestamp(it.time)
+                        )
+                    }
 
                 _uiState.update {
                     it.copy(
@@ -76,14 +90,14 @@ class DeviceAnalyticsViewModel(
                 if (data.macAddress.equals(macAddress, ignoreCase = true)) {
                     val newSocketState = when {
                         data.socketState != null -> data.socketState
-                        data.state != null -> data.state.uppercase() == "ON"
+                        data.state != null -> data.state.equals("ON", ignoreCase = true)
                         else -> null
                     }
 
-                    println("📱 [ViewModel] Оновлення стану розетки: $newSocketState (отримано socketState=${data.socketState}, state=${data.state})")
+                    println("📱 [ViewModel] Оновлення стану розетки для $macAddress → $newSocketState")
 
-                    _uiState.update { current ->
-                        current.copy(
+                    _uiState.update {
+                        it.copy(
                             liveTemperature = data.temperature,
                             liveHumidity = data.humidity,
                             liveSocketState = newSocketState
@@ -94,25 +108,43 @@ class DeviceAnalyticsViewModel(
         }
     }
 
-    private fun formatLabel(time: String, period: String): String {
+    private fun formatLabel(timeStr: String, period: String): String {
         return try {
-            if (period == "D") time.substringAfter("T").take(5)
-            else time.substringBefore("T").split("-").let { "${it[2]}.${it[1]}" }
+            if (timeStr.contains("T")) {
+                if (period == "D") {
+                    timeStr.substringAfter("T").take(5) // HH:mm
+                } else {
+                    val date = timeStr.substringBefore("T").split("-")
+                    "${date[2]}.${date[1]}" // DD.MM
+                }
+            } else {
+                timeStr.take(5)
+            }
         } catch (e: Exception) {
-            time.take(5)
+            timeStr.take(5)
+        }
+    }
+
+    private fun parseTimestamp(timeStr: String): Instant? {
+        return try {
+            Instant.parse(timeStr)
+        } catch (e: Exception) {
+            null
         }
     }
 
     fun toggleSocket(currentState: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             val newPayload = if (currentState) "OFF" else "ON"
+
+            println("🔄 Відправляємо команду: $newPayload")
+
             val success = repository.sendCommand(deviceId, "TOGGLE", newPayload)
 
-            if (success) {
-                _uiState.update { it.copy(liveSocketState = !currentState) }
-            } else {
+            if (!success) {
                 _uiState.update { it.copy(error = "Не вдалося відправити команду") }
             }
+            // НЕ інвертуємо локально! Чекаємо відповіді від пристрою через WebSocket
         }
     }
 
@@ -135,7 +167,6 @@ class DeviceAnalyticsViewModel(
 
             if (success) {
                 println("✅ Таймер заплановано: $action о $hour:$minute")
-                _uiState.update { it.copy(error = null) }
             } else {
                 _uiState.update { it.copy(error = "Не вдалося запланувати таймер") }
             }
