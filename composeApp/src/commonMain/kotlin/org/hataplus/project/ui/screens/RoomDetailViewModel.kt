@@ -16,7 +16,7 @@ class RoomDetailViewModel(
     val uiState: StateFlow<List<DeviceWithTelemetry>> = _devices.asStateFlow()
 
     init {
-        println("🚀 DEBUG: ViewModel Init для кімнати $roomId")
+        println("🚀 DEBUG: RoomDetailViewModel Init для кімнати $roomId")
         loadDevices()
         observeTelemetryUpdates()
     }
@@ -38,25 +38,36 @@ class RoomDetailViewModel(
             repository.observeTelemetry()
                 .collect { liveData ->
                     if (liveData == null) {
-                        println("📥 WebSocket: отримано null")
+                        println("📥 [RoomDetail] WebSocket: null")
                         return@collect
                     }
 
-                    println("📱 Оновлення для MAC=${liveData.macAddress}, socketState=${liveData.socketState}")
+                    println("📱 [RoomDetail] ОТРИМАНО: MAC=${liveData.macAddress} | state='${liveData.state}' | temp=${liveData.temperature}")
 
                     _devices.update { currentList ->
-                        currentList.map { device ->
+                        val updatedList = currentList.map { device ->
                             if (device.macAddress.equals(liveData.macAddress, ignoreCase = true)) {
-                                println("✨ Оновлюємо UI: ${device.name} → socketState=${liveData.socketState}")
+
+                                val newStatus = if (liveData.state?.lowercase() == "offline") {
+                                    "offline"
+                                } else {
+                                    "online"
+                                }
+
+                                println("✨ [RoomDetail] Оновлюємо ${device.name} → $newStatus")
 
                                 device.copy(
-                                    lastTemperature = liveData.temperature,
-                                    lastHumidity = liveData.humidity,
-                                    status = "online",
-                                    socketState = liveData.socketState ?: device.socketState  // ← Важливо!
+                                    status = newStatus,
+                                    lastTemperature = liveData.temperature ?: device.lastTemperature,
+                                    lastHumidity = liveData.humidity ?: device.lastHumidity,
+                                    socketState = liveData.socketState ?: device.socketState
                                 )
-                            } else device
+                            } else {
+                                device
+                            }
                         }
+                        // Створюємо новий екземпляр списку, щоб StateFlow зафіксував зміну посилання
+                        ArrayList(updatedList)
                     }
                 }
         }

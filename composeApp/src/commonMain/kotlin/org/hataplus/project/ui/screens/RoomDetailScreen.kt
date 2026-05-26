@@ -26,7 +26,7 @@ fun RoomDetailScreen(
     devices: List<DeviceWithTelemetry>,
     onAddDeviceClick: () -> Unit,
     onBackClick: () -> Unit,
-    onDeviceAnalyticsClick: (DeviceWithTelemetry) -> Unit   // ← Додано
+    onDeviceAnalyticsClick: (DeviceWithTelemetry) -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -55,11 +55,11 @@ fun RoomDetailScreen(
             LazyColumn(modifier = Modifier.weight(1f)) {
                 items(
                     items = devices,
-                    key = { it.macAddress }
+                    key = { device -> "${device.macAddress}_${device.status}" }
                 ) { device ->
                     DeviceListItem(
                         device = device,
-                        onAnalyticsClick = onDeviceAnalyticsClick   // ← Передаємо
+                        onAnalyticsClick = onDeviceAnalyticsClick
                     )
                 }
 
@@ -83,7 +83,7 @@ fun RoomDetailScreen(
 @Composable
 fun DeviceListItem(
     device: DeviceWithTelemetry,
-    onAnalyticsClick: (DeviceWithTelemetry) -> Unit   // ← Додано параметр
+    onAnalyticsClick: (DeviceWithTelemetry) -> Unit
 ) {
     val isOnline = device.status.equals("online", ignoreCase = true)
     val deviceTypeUpper = device.type?.uppercase() ?: ""
@@ -97,7 +97,7 @@ fun DeviceListItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clickable(enabled = isAnalyzable) {          // ← Клік на всю картку
+            .clickable(enabled = isAnalyzable && isOnline) {
                 onAnalyticsClick(device)
             },
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -109,7 +109,6 @@ fun DeviceListItem(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Індикатор статусу
             Box(
                 Modifier
                     .size(40.dp)
@@ -144,7 +143,6 @@ fun DeviceListItem(
                 }
             }
 
-            // Кнопка аналітики (якщо пристрій підтримує)
             if (isAnalyzable && isOnline) {
                 IconButton(onClick = { onAnalyticsClick(device) }) {
                     Icon(

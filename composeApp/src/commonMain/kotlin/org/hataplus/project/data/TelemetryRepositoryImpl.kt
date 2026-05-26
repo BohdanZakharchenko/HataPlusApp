@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import org.hataplus.project.AppConfig
 import org.hataplus.project.domain.TelemetryRepository
@@ -20,8 +22,20 @@ import org.hataplus.project.models.DeviceWithTelemetry
 import org.hataplus.project.models.EspDeviceData
 import org.hataplus.project.models.TelemetryResponse
 
-
 class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepository {
+
+    // KMP-сумісна колекція для кешу
+    private val deviceStatusCache = LinkedHashMap<String, String>()
+
+    // KMP-сумісний м'ютекс для забезпечення безпечного доступу з різних потоків
+    private val cacheMutex = Mutex()
+
+    // Гнучкий парсер JSON, який не викидає помилок при відсутніх або додаткових полях
+    private val lenientJson = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+        explicitNulls = false
+    }
 
     override suspend fun getTelemetry(device: String): List<TelemetryData> = try {
         apiClient.getTelemetry(device) ?: emptyList()
@@ -36,8 +50,30 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
     }
 
     override suspend fun getDevicesByRoom(roomId: Int): List<DeviceWithTelemetry> = try {
-        apiClient.getDevices(roomId) ?: emptyList()
+        val devicesFromServer = apiClient.getDevices(roomId) ?: emptyList()
+
+        println("🔍 [Repository] getDevicesByRoom() повернув ${devicesFromServer.size} пристроїв з сервера")
+
+        // Потокобезпечно підміняємо статус пристроїв на актуальний з нашого локального кешу
+        devicesFromServer.map { device ->
+            val lookupKey = device.macAddress.trim().lowercase()
+
+            // Використовуємо Mutex для безпечного читання з мапи всередині корутини
+            val cachedStatus = cacheMutex.withLock {
+                deviceStatusCache[lookupKey]
+            }
+
+            println("🔍 [Repository] Перевірка кешу для пристрою '${device.name}': Шукаємо ключ='$lookupKey' | Знайдено статусу='$cachedStatus'")
+
+            if (cachedStatus != null) {
+                println("🎯 [Repository] УСПІШНА ПІДМІНА СТАТУСУ для ${device.name} -> $cachedStatus")
+                device.copy(status = cachedStatus)
+            } else {
+                device
+            }
+        }
     } catch (e: Exception) {
+        println("❌ Помилка обробки getDevicesByRoom: ${e.message}")
         emptyList()
     }
 
@@ -66,9 +102,10 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
     }
 
     // ==================== WEBSOCKET ====================
-    override fun observeTelemetry(): Flow<EspDeviceData> = flow {
-        println("🚀 DEBUG: observeTelemetry() ВИКЛИКАНО")
+    private val repositoryScope = kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
 
+    private val SharedTelemetryFlow: SharedFlow<EspDeviceData> = flow {
+        println("🚀 DEBUG: Глобальний observeTelemetry() запущено в репозиторії")
         while (true) {
             try {
                 apiClient.httpClient.wss(
@@ -77,12 +114,28 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
                     path = "/ws/devices"
                 ) {
                     println("✅ WSS З'ЄДНАННЯ ВСТАНОВЛЕНО!")
-
                     for (frame in incoming) {
                         if (frame is Frame.Text) {
                             val text = frame.readText()
+                            println("📡 [Repository] Отримано сирий текст з WS: $text")
                             try {
-                                val data = Json.decodeFromString<EspDeviceData>(text)
+                                val data = lenientJson.decodeFromString<EspDeviceData>(text)
+
+                                val macKey = data.macAddress.toString().trim().lowercase()
+                                val stateValue = data.state?.toString()?.trim()?.lowercase()
+
+                                if (!stateValue.isNullOrBlank()) {
+                                    // Потокобезпечно записуємо значення в мапу
+                                    cacheMutex.withLock {
+                                        deviceStatusCache[macKey] = stateValue
+                                    }
+                                    println("💾 [Repository] Кешовано статус: $macKey -> $stateValue")
+                                } else {
+                                    cacheMutex.withLock {
+                                        deviceStatusCache[macKey] = "online"
+                                    }
+                                }
+
                                 emit(data)
                             } catch (e: Exception) {
                                 println("❌ Десеріалізація невдала: ${e.message}")
@@ -95,9 +148,16 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
                 delay(5000)
             }
         }
-    }.flowOn(Dispatchers.IO)
+    }.shareIn(
+        scope = repositoryScope,
+        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5000),
+        replay = 1
+    )
 
-    // ==================== ІСТОРІЯ ДЛЯ АНАЛІТИКИ ====================
+    override fun observeTelemetry(): Flow<EspDeviceData> {
+        return SharedTelemetryFlow
+    }
+
     // ==================== ІСТОРІЯ ДЛЯ АНАЛІТИКИ ====================
     override suspend fun getDeviceHistory(macAddress: String, period: String): List<TelemetryResponse> {
         return try {
