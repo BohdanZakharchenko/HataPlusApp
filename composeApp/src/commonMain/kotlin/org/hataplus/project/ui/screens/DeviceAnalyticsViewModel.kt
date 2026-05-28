@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.datetime.*
 import org.hataplus.project.domain.TelemetryRepository
+import org.hataplus.project.models.ScheduledActionResponse
+
 
 data class AnalyticsUiState(
     val temperaturePoints: List<ChartPoint> = emptyList(),
@@ -15,6 +17,7 @@ data class AnalyticsUiState(
     val liveTemperature: Double? = null,
     val liveHumidity: Double? = null,
     val liveSocketState: Boolean? = null,
+    val scheduledActions: List<ScheduledActionResponse> = emptyList(),
     val isLoading: Boolean = false,
     val selectedPeriod: String = "D",
     val error: String? = null
@@ -23,7 +26,7 @@ data class AnalyticsUiState(
 data class ChartPoint(
     val xLabel: String,
     val value: Double,
-    val timestamp: Instant? = null   // Для фільтрації по даті
+    val timestamp: Instant? = null
 )
 
 class DeviceAnalyticsViewModel(
@@ -37,6 +40,7 @@ class DeviceAnalyticsViewModel(
 
     init {
         loadHistory("D")
+        loadScheduledActions()
         observeLiveUpdates()
     }
 
@@ -84,6 +88,29 @@ class DeviceAnalyticsViewModel(
         }
     }
 
+    private fun loadScheduledActions() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val actions = repository.getScheduledActions(deviceId)
+                _uiState.update { it.copy(scheduledActions = actions) }
+                println("✅ Завантажено ${actions.size} запланованих дій для deviceId=$deviceId")
+            } catch (e: Exception) {
+                println("❌ Помилка завантаження таймерів: ${e.message}")
+            }
+        }
+    }
+
+    fun deleteSchedule(scheduleId: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val success = repository.deleteScheduledAction(scheduleId)
+            if (success) {
+                loadScheduledActions() // оновлюємо список з сервера
+            } else {
+                _uiState.update { it.copy(error = "Не вдалося видалити таймер") }
+            }
+        }
+    }
+
     private fun observeLiveUpdates() {
         viewModelScope.launch {
             repository.observeTelemetry().collect { data ->
@@ -94,12 +121,10 @@ class DeviceAnalyticsViewModel(
                         else -> null
                     }
 
-                    println("📱 [ViewModel] Оновлення стану розетки для $macAddress → $newSocketState")
-
                     _uiState.update {
                         it.copy(
-                            liveTemperature = data.temperature,
-                            liveHumidity = data.humidity,
+                            liveTemperature = data.temperature.takeIf { it > 0 },
+                            liveHumidity = data.humidity.takeIf { it > 0 },
                             liveSocketState = newSocketState
                         )
                     }
@@ -111,15 +136,12 @@ class DeviceAnalyticsViewModel(
     private fun formatLabel(timeStr: String, period: String): String {
         return try {
             if (timeStr.contains("T")) {
-                if (period == "D") {
-                    timeStr.substringAfter("T").take(5) // HH:mm
-                } else {
+                if (period == "D") timeStr.substringAfter("T").take(5)
+                else {
                     val date = timeStr.substringBefore("T").split("-")
-                    "${date[2]}.${date[1]}" // DD.MM
+                    "${date[2]}.${date[1]}"
                 }
-            } else {
-                timeStr.take(5)
-            }
+            } else timeStr.take(5)
         } catch (e: Exception) {
             timeStr.take(5)
         }
@@ -136,37 +158,21 @@ class DeviceAnalyticsViewModel(
     fun toggleSocket(currentState: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             val newPayload = if (currentState) "OFF" else "ON"
-
-            println("🔄 Відправляємо команду: $newPayload")
-
-            val success = repository.sendCommand(deviceId, "TOGGLE", newPayload)
-
-            if (!success) {
-                _uiState.update { it.copy(error = "Не вдалося відправити команду") }
-            }
-            // НЕ інвертуємо локально! Чекаємо відповіді від пристрою через WebSocket
+            repository.sendCommand(deviceId, "TOGGLE", newPayload)
         }
     }
 
-    fun scheduleTimer(deviceId: Int, action: String, timeStr: String) {
+    fun scheduleTimer(action: String, timeStr: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val parts = timeStr.split(":").mapNotNull { it.toIntOrNull() }
-            if (parts.size != 2) {
-                _uiState.update { it.copy(error = "Невірний формат часу (HH:mm)") }
-                return@launch
-            }
-
-            val hour = parts[0]
-            val minute = parts[1]
-
             val success = repository.sendCommand(
                 deviceId = deviceId,
                 command = "SCHEDULE",
-                payload = "$action|$hour:$minute"
+                payload = "$action|$timeStr"
             )
 
             if (success) {
-                println("✅ Таймер заплановано: $action о $hour:$minute")
+                println("✅ Таймер $action на $timeStr відправлено")
+                loadScheduledActions() // ← Оновлюємо список після створення
             } else {
                 _uiState.update { it.copy(error = "Не вдалося запланувати таймер") }
             }

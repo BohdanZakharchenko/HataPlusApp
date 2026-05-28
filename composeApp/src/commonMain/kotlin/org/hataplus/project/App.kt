@@ -33,19 +33,13 @@ fun App() {
             if (currentRoom == null) {
                 rooms = homeFacade.getAllRooms()
             } else {
-                // Завантажуємо свіжий список пристроїв (репозиторій підмінить статус, якщо він є в кеші)
                 devices = homeFacade.getDevicesInRoom(currentRoom!!.roomId!!)
 
                 homeFacade.observeTelemetry()
                     .onEach { liveData: EspDeviceData ->
                         devices = devices.map { device ->
                             if (device.macAddress.equals(liveData.macAddress, ignoreCase = true)) {
-                                // Динамічно визначаємо статус на основі поля state з WebSocket
-                                val newStatus = if (liveData.state?.lowercase() == "offline") {
-                                    "offline"
-                                } else {
-                                    "online"
-                                }
+                                val newStatus = if (liveData.state?.lowercase() == "offline") "offline" else "online"
 
                                 device.copy(
                                     lastTemperature = if (liveData.temperature != 0.0) liveData.temperature else device.lastTemperature,
@@ -64,7 +58,6 @@ fun App() {
             Box {
                 when {
                     isAddingDevice -> {
-                        // Повертаємо ваш рідний виклик екрана додавання з правильними параметрами
                         AddDeviceScreen(
                             onRefreshDiscovered = { type -> homeFacade.getDiscoveredDevices(type) },
                             onBackClick = { isAddingDevice = false },
@@ -83,7 +76,6 @@ fun App() {
                     showAnalytics && currentAnalyticsDevice != null -> {
                         val device = currentAnalyticsDevice!!
 
-                        // Повертаємо ваш оригінальний конструктор ViewModel аналітики
                         val analyticsViewModel = remember(device.macAddress) {
                             DeviceAnalyticsViewModel(
                                 macAddress = device.macAddress,
@@ -102,12 +94,18 @@ fun App() {
                             initialSocketState = device.socketState,
                             uiState = uiState,
                             onPeriodSelected = { analyticsViewModel.changePeriod(it) },
-                            onToggleSocket = { _, currentState -> analyticsViewModel.toggleSocket(currentState) },
-                            onScheduleTimer = { id, action, time -> analyticsViewModel.scheduleTimer(id, action, time) },
+                            onToggleSocket = { currentState ->
+                                analyticsViewModel.toggleSocket(currentState)
+                            },
+                            onScheduleTimer = { action, time ->
+                                analyticsViewModel.scheduleTimer(action, time)
+                            },
+                            onDeleteSchedule = { scheduleId ->
+                                analyticsViewModel.deleteSchedule(scheduleId)
+                            },
                             onBackClick = {
                                 showAnalytics = false
                                 currentAnalyticsDevice = null
-                                // Оновлюємо список, щоб застосувати offline статус з кешу репозиторію при поверненні
                                 scope.launch {
                                     if (currentRoom != null) {
                                         devices = homeFacade.getDevicesInRoom(currentRoom!!.roomId!!)
@@ -132,8 +130,6 @@ fun App() {
 
                                     currentAnalyticsDevice = device
                                     showAnalytics = true
-                                } else {
-                                    println("⚠️ Аналітика для $typeUpper ще не реалізована")
                                 }
                             }
                         )
