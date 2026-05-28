@@ -12,7 +12,7 @@ object ServiceLocatorImpl {
     private val apiClient by lazy { ApiClient() }
 
     // Створюємо репозиторій, передаючи в нього наш клієнт
-     fun provideTelemetryRepository(): TelemetryRepository {
+    fun provideTelemetryRepository(): TelemetryRepository {
         return TelemetryRepositoryImpl(apiClient)
     }
 
