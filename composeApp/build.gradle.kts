@@ -18,15 +18,15 @@ kotlin {
         }
     }
 
-    listOf(
-        iosArm64(),
-        iosSimulatorArm64()
-    ).forEach { iosTarget ->
-        iosTarget.binaries.framework {
-            baseName = "ComposeApp"
-            isStatic = true
-        }
-    }
+//    listOf(
+//        iosArm64(),
+//        iosSimulatorArm64()
+//    ).forEach { iosTarget ->
+//        iosTarget.binaries.framework {
+//            baseName = "ComposeApp"
+//            isStatic = true
+//        }
+//    }
 
     sourceSets {
         androidMain.dependencies {
@@ -69,7 +69,9 @@ kotlin {
             implementation("io.ktor:ktor-client-core:2.3.12")
             implementation("io.ktor:ktor-client-okhttp:2.3.12")
             implementation("io.ktor:ktor-client-plugins:2.3.12")
+            implementation("androidx.core:core-splashscreen:1.2.0-beta01")
         }
+
 
         // Додаємо блок для iOS, щоб там теж працював мережевий клієнт
         val iosMain by creating {

@@ -1,9 +1,13 @@
 package org.hataplus.project
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
@@ -25,7 +29,7 @@ fun App() {
         val scope = rememberCoroutineScope()
         val lifecycleOwner = LocalLifecycleOwner.current
 
-        // === ЗМІННІ СТАНУ АВТОРИЗАЦІЇ ===
+        // === ЗМІННІ СТАНУ ===
         var isAuthenticated by remember { mutableStateOf(SessionManager.isAuthenticated()) }
         var userRole by remember { mutableStateOf(SessionManager.role ?: "GUEST") }
         var loginError by remember { mutableStateOf<String?>(null) }
@@ -40,15 +44,17 @@ fun App() {
         var isAddRoomDialogOpen by remember { mutableStateOf(false) }
         var isAddingDevice by remember { mutableStateOf(false) }
 
-        // Блок завантаження початкових кімнат
+        // Bottom Navigation
+        var selectedTab by remember { mutableStateOf(0) } // 0 = Будинок, 1 = Обліковий запис
+
+        // Блок завантаження кімнат
         LaunchedEffect(currentRoom, isAuthenticated) {
             if (isAuthenticated && currentRoom == null) {
                 rooms = homeFacade.getAllRooms()
             }
         }
 
-        // БЕЗПЕЧНИЙ ЗБІР ТЕЛЕМЕТРІЇ З УРАХУВАННЯМ ЖИТТЄВОГО ЦИКЛУ
-        // Як тільки додаток згортається (onStop), збір даних зупиняється і сокет закривається!
+        // Телеметрія
         LaunchedEffect(currentRoom, isAuthenticated, lifecycleOwner) {
             if (isAuthenticated && currentRoom != null) {
                 devices = homeFacade.getDevicesInRoom(currentRoom!!.roomId!!)
@@ -59,7 +65,6 @@ fun App() {
                             devices = devices.map { device ->
                                 if (device.macAddress.equals(liveData.macAddress, ignoreCase = true)) {
                                     val newStatus = if (liveData.state?.lowercase() == "offline") "offline" else "online"
-
                                     device.copy(
                                         lastTemperature = if (liveData.temperature != 0.0) liveData.temperature else device.lastTemperature,
                                         lastHumidity = if (liveData.humidity != 0.0) liveData.humidity else device.lastHumidity,
@@ -69,160 +74,203 @@ fun App() {
                                 } else device
                             }
                         }
-                        .collect() // Використовуємо collect всередині repeatOnLifecycle для правильного скасування корутини
+                        .collect()
                 }
             }
         }
 
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Box {
-                if (!isAuthenticated) {
-                    LoginScreen(
-                        onLoginSuccess = {
-                            isAuthenticated = true
-                            userRole = SessionManager.role ?: "GUEST"
-                            loginError = null
-                        },
-                        onLoginFailed = { error ->
-                            loginError = error
-                        },
-                        onLoginClick = { email, pass ->
-                            homeFacade.login(email, pass)
-                        }
-                    )
+            if (!isAuthenticated) {
+                LoginScreen(
+                    onLoginSuccess = {
+                        isAuthenticated = true
+                        userRole = SessionManager.role ?: "GUEST"
+                        loginError = null
+                    },
+                    onLoginFailed = { error -> loginError = error },
+                    onLoginClick = { email, pass -> homeFacade.login(email, pass) }
+                )
 
-                    loginError?.let { error ->
-                        AlertDialog(
-                            onDismissRequest = { loginError = null },
-                            confirmButton = { TextButton(onClick = { loginError = null }) { Text("OK") } },
-                            title = { Text("Помилка авторизації") },
-                            text = { Text(error) }
-                        )
-                    }
+                loginError?.let { error ->
+                    AlertDialog(
+                        onDismissRequest = { loginError = null },
+                        confirmButton = { TextButton(onClick = { loginError = null }) { Text("OK") } },
+                        title = { Text("Помилка авторизації") },
+                        text = { Text(error) }
+                    )
                 }
-                else {
-                    when {
-                        isAddingDevice -> {
-                            AddDeviceScreen(
-                                onRefreshDiscovered = { type -> homeFacade.getDiscoveredDevices(type) },
-                                onBackClick = { isAddingDevice = false },
-                                onDeviceConfigured = { name, type, mac ->
-                                    scope.launch {
-                                        if (currentRoom != null) {
-                                            homeFacade.addDevice(name, type, mac, currentRoom!!.roomId!!)
-                                            devices = homeFacade.getDevicesInRoom(currentRoom!!.roomId!!)
-                                        }
-                                        isAddingDevice = false
-                                    }
-                                }
+            } else {
+                Scaffold(
+                    bottomBar = {
+                        NavigationBar(
+                            modifier = Modifier.height(48.dp),
+                            tonalElevation = 0.dp
+                        ) {
+                            NavigationBarItem(
+                                icon = { Icon(Icons.Default.Home, contentDescription = "Будинок") },
+                                selected = selectedTab == 0,
+                                onClick = {
+                                    selectedTab = 0
+                                    currentRoom = null
+                                    showAnalytics = false
+                                    currentAnalyticsDevice = null
+                                    isAddingDevice = false
+                                },
+                                alwaysShowLabel = false
+                            )
+                            NavigationBarItem(
+                                icon = { Icon(Icons.Default.Person, contentDescription = "Обліковий запис") },
+                                selected = selectedTab == 1,
+                                onClick = {
+                                    selectedTab = 1
+                                    currentRoom = null
+                                    showAnalytics = false
+                                    currentAnalyticsDevice = null
+                                    isAddingDevice = false
+                                },
+                                alwaysShowLabel = false
                             )
                         }
-
-                        showAnalytics && currentAnalyticsDevice != null -> {
-                            val device = currentAnalyticsDevice!!
-
-                            val analyticsViewModel = remember(device.macAddress) {
-                                org.hataplus.project.viewmodel.DeviceAnalyticsViewModel(
-                                    macAddress = device.macAddress,
-                                    deviceId = device.deviceId,
-                                    repository = telemetryRepository
+                    }
+                ) { paddingValues ->
+                    Box(modifier = Modifier.padding(paddingValues)) {
+                        when {
+                            isAddingDevice -> {
+                                AddDeviceScreen(
+                                    onRefreshDiscovered = { type -> homeFacade.getDiscoveredDevices(type) },
+                                    onBackClick = { isAddingDevice = false },
+                                    onDeviceConfigured = { name, type, mac ->
+                                        scope.launch {
+                                            if (currentRoom != null) {
+                                                homeFacade.addDevice(name, type, mac, currentRoom!!.roomId!!)
+                                                devices = homeFacade.getDevicesInRoom(currentRoom!!.roomId!!)
+                                            }
+                                            isAddingDevice = false
+                                        }
+                                    }
                                 )
                             }
 
-                            val uiState by analyticsViewModel.uiState.collectAsState()
+                            showAnalytics && currentAnalyticsDevice != null -> {
+                                val device = currentAnalyticsDevice!!
 
-                            DeviceAnalyticsScreen(
-                                deviceName = device.name,
-                                deviceType = device.type,
-                                deviceId = device.deviceId,
-                                macAddress = device.macAddress,
-                                initialSocketState = device.socketState,
-                                uiState = uiState,
-                                onPeriodSelected = { analyticsViewModel.changePeriod(it) },
-                                onToggleSocket = { currentState ->
-                                    analyticsViewModel.toggleSocket(currentState)
-                                },
-                                onScheduleTimer = { action, time ->
-                                    analyticsViewModel.scheduleTimer(action, time)
-                                },
-                                onDeleteSchedule = { scheduleId ->
-                                    analyticsViewModel.deleteSchedule(scheduleId)
-                                },
-                                onBackClick = {
-                                    showAnalytics = false
-                                    currentAnalyticsDevice = null
+                                val analyticsViewModel = remember(device.macAddress) {
+                                    org.hataplus.project.viewmodel.DeviceAnalyticsViewModel(
+                                        macAddress = device.macAddress,
+                                        deviceId = device.deviceId,
+                                        repository = telemetryRepository
+                                    )
+                                }
+
+                                val uiState by analyticsViewModel.uiState.collectAsState()
+
+                                DeviceAnalyticsScreen(
+                                    deviceName = device.name,
+                                    deviceType = device.type,
+                                    deviceId = device.deviceId,
+                                    macAddress = device.macAddress,
+                                    initialSocketState = device.socketState,
+                                    uiState = uiState,
+                                    onPeriodSelected = { analyticsViewModel.changePeriod(it) },
+                                    onToggleSocket = { currentState ->
+                                        analyticsViewModel.toggleSocket(currentState)
+                                    },
+                                    onScheduleTimer = { action, time ->
+                                        analyticsViewModel.scheduleTimer(action, time)
+                                    },
+                                    onDeleteSchedule = { scheduleId ->
+                                        analyticsViewModel.deleteSchedule(scheduleId)
+                                    },
+                                    onBackClick = {
+                                        showAnalytics = false
+                                        currentAnalyticsDevice = null
+                                        scope.launch {
+                                            if (currentRoom != null) {
+                                                devices = homeFacade.getDevicesInRoom(currentRoom!!.roomId!!)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+
+                            currentRoom != null -> {
+                                RoomDetailScreen(
+                                    roomName = currentRoom!!.name,
+                                    devices = devices,
+                                    onBackClick = { currentRoom = null },
+                                    onAddDeviceClick = { isAddingDevice = true },
+                                    onDeviceAnalyticsClick = { device ->
+                                        val typeUpper = device.type?.uppercase() ?: ""
+                                        if (typeUpper.contains("SOCKET") ||
+                                            typeUpper.contains("TEMPERATURE") ||
+                                            typeUpper.contains("SENSOR") ||
+                                            typeUpper.contains("DHT")) {
+
+                                            currentAnalyticsDevice = device
+                                            showAnalytics = true
+                                        }
+                                    }
+                                )
+                            }
+
+                            selectedTab == 0 -> {
+                                HomeScreen(
+                                    rooms = rooms,
+                                    onRoomClick = { currentRoom = it },
+                                    onAddRoomClick = { isAddRoomDialogOpen = true },
+                                    userRole = userRole,
+                                    onAddGuestClick = { isAddGuestDialogOpen = true },
+                                    onLogoutClick = {
+                                        SessionManager.logout()
+                                        isAuthenticated = false
+                                        rooms = emptyList()
+                                        currentRoom = null
+                                    }
+                                )
+                            }
+
+                            selectedTab == 1 -> {
+                                AccountScreen(
+                                    userRole = userRole,
+                                    onLogout = {
+                                        SessionManager.logout()
+                                        isAuthenticated = false
+                                        rooms = emptyList()
+                                        currentRoom = null
+                                        selectedTab = 0
+                                    }
+                                )
+                            }
+                        }
+
+                        // Діалоги
+                        if (isAddRoomDialogOpen) {
+                            AddItemDialog(
+                                isRoom = true,
+                                onDismiss = { isAddRoomDialogOpen = false },
+                                onConfirm = { name ->
                                     scope.launch {
-                                        if (currentRoom != null) {
-                                            devices = homeFacade.getDevicesInRoom(currentRoom!!.roomId!!)
+                                        homeFacade.addRoom(name)
+                                        rooms = homeFacade.getAllRooms()
+                                        isAddRoomDialogOpen = false
+                                    }
+                                }
+                            )
+                        }
+
+                        if (isAddGuestDialogOpen) {
+                            AddGuestDialog(
+                                onDismiss = { isAddGuestDialogOpen = false },
+                                onConfirm = { email, password, phone ->
+                                    scope.launch {
+                                        val isSuccess = homeFacade.registerGuest(email, password, phone)
+                                        if (isSuccess) {
+                                            isAddGuestDialogOpen = false
                                         }
                                     }
                                 }
                             )
                         }
-
-                        currentRoom != null -> {
-                            RoomDetailScreen(
-                                roomName = currentRoom!!.name,
-                                devices = devices,
-                                onBackClick = { currentRoom = null },
-                                onAddDeviceClick = { isAddingDevice = true },
-                                onDeviceAnalyticsClick = { device ->
-                                    val typeUpper = device.type?.uppercase() ?: ""
-                                    if (typeUpper.contains("SOCKET") ||
-                                        typeUpper.contains("TEMPERATURE") ||
-                                        typeUpper.contains("SENSOR") ||
-                                        typeUpper.contains("DHT")) {
-
-                                        currentAnalyticsDevice = device
-                                        showAnalytics = true
-                                    }
-                                }
-                            )
-                        }
-
-                        else -> {
-                            HomeScreen(
-                                rooms = rooms,
-                                onRoomClick = { currentRoom = it },
-                                onAddRoomClick = { isAddRoomDialogOpen = true },
-                                userRole = userRole,
-                                onAddGuestClick = { isAddGuestDialogOpen = true },
-                                onLogoutClick = {
-                                    SessionManager.logout()
-                                    isAuthenticated = false
-                                    rooms = emptyList()
-                                    currentRoom = null
-                                }
-                            )
-                        }
-                    }
-
-                    if (isAddRoomDialogOpen) {
-                        AddItemDialog(
-                            isRoom = true,
-                            onDismiss = { isAddRoomDialogOpen = false },
-                            onConfirm = { name ->
-                                scope.launch {
-                                    homeFacade.addRoom(name)
-                                    rooms = homeFacade.getAllRooms()
-                                    isAddRoomDialogOpen = false
-                                }
-                            }
-                        )
-                    }
-
-                    if (isAddGuestDialogOpen) {
-                        AddGuestDialog(
-                            onDismiss = { isAddGuestDialogOpen = false },
-                            onConfirm = { email, password, phone ->
-                                scope.launch {
-                                    val isSuccess = homeFacade.registerGuest(email, password, phone)
-                                    if (isSuccess) {
-                                        isAddGuestDialogOpen = false
-                                    }
-                                }
-                            }
-                        )
                     }
                 }
             }
