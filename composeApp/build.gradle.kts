@@ -1,3 +1,4 @@
+import org.gradle.kotlin.dsl.implementation
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -52,12 +53,22 @@ kotlin {
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.content.negotiation)
             implementation(libs.ktor.serialization.kotlinx.json)
+            implementation(libs.ktor.client.core)
+            implementation(libs.ktor.client.content.negotiation)
+
+            implementation(libs.ktor.serialization.kotlinx.json)
+
+            // Обов'язково додайте цей плагін для HttpTimeout
 
             implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.8.0")
             implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.6.1")
             // + KoalaPlot
             implementation("io.github.koalaplot:koalaplot-core:0.11.1") // або новіша
-
+            implementation("io.ktor:ktor-client-auth:2.3.12")
+            implementation("com.russhwolf:multiplatform-settings-no-arg:1.1.1")
+            implementation("io.ktor:ktor-client-core:2.3.12")
+            implementation("io.ktor:ktor-client-okhttp:2.3.12")
+            implementation("io.ktor:ktor-client-plugins:2.3.12")
         }
 
         // Додаємо блок для iOS, щоб там теж працював мережевий клієнт

@@ -19,7 +19,11 @@ import org.hataplus.project.models.RoomDto
 fun HomeScreen(
     rooms: List<RoomDto>,
     onRoomClick: (RoomDto) -> Unit,
-    onAddRoomClick: () -> Unit
+    onAddRoomClick: () -> Unit,
+    // Додаємо нові параметри з дефолтними значеннями, щоб нічого не зламати:
+    userRole: String = "GUEST",
+    onAddGuestClick: () -> Unit = {},
+    onLogoutClick: () -> Unit = {}
 ) {
     Scaffold(
         topBar = {

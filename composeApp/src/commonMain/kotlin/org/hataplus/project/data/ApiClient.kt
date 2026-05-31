@@ -11,48 +11,84 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import io.ktor.http.contentType
-import io.ktor.http.path
+
 import io.ktor.serialization.JsonConvertException
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.serialization.json.Json
 import org.hataplus.project.AppConfig
 import org.hataplus.project.domain.TelemetryData
 import org.hataplus.project.models.*
+import io.ktor.client.plugins.auth.*
+import io.ktor.client.plugins.auth.providers.*
+import org.hataplus.project.AppConfig.httpUrl
 
 class ApiClient {
+    // Конфігурація авторизації, яку застосуємо до обох клієнтів
+    private fun HttpClientConfig<*>.installAuthAndJson() {
+        install(ContentNegotiation) {
+            json(Json {
+                ignoreUnknownKeys = true
+                useAlternativeNames = false
+                explicitNulls = false
+            })
+        }
+        install(Auth) {
+            bearer {
+                loadTokens {
+                    SessionManager.token?.let { BearerTokens(it, "") }
+                }
+                sendWithoutRequest { request ->
+                    // Не шоломо токен на ендпоінт логіну
+                    !request.url.pathSegments.contains("auth")
+                }
+            }
+        }
+    }
+
     val httpClient = HttpClient {
         install(WebSockets)
         install(HttpTimeout) {
             requestTimeoutMillis = 15000
             connectTimeoutMillis = 15000
         }
-        install(ContentNegotiation) {
-            json(Json {
-                ignoreUnknownKeys = true
-                useAlternativeNames = false
-                explicitNulls = false
-            })
-        }
+        installAuthAndJson()
     }
+
     val client = HttpClient {
-        install(ContentNegotiation) {
-            json(Json {
-                ignoreUnknownKeys = true
-                useAlternativeNames = false
-                // Допоможе, якщо сервер поверне null там, де ми не очікували
-                explicitNulls = false
-            })
-        }
+        installAuthAndJson()
+    }
 
-        // Додаємо таймаути, щоб додаток не "зависав" при поганому зв'язку
-        install(HttpTimeout) {
-            requestTimeoutMillis = 15000
-            connectTimeoutMillis = 10000
+    private val baseUrl = AppConfig.baseUrl
+
+    // --- НОВІ МЕТОДИ АВТОРЫЗАЦІЇ ---
+
+    suspend fun login(request: AuthRequest): AuthResponse? {
+        return try {
+            val response = client.post("$httpUrl/auth/login") {
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }
+            if (response.status == HttpStatusCode.OK) {
+                response.body<AuthResponse>()
+            } else null
+        } catch (e: Exception) {
+            println("❌ Помилка авторизації: ${e.message}")
+            null
         }
     }
 
-
-    private val baseUrl = AppConfig.httpUrl
+    suspend fun registerGuest(request: RegisterGuestRequest): Boolean {
+        return try {
+            val response = client.post("$httpUrl/host/register-guest") {
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }
+            response.status == HttpStatusCode.Created
+        } catch (e: Exception) {
+            println("❌ Помилка створення гостя: ${e.message}")
+            false
+        }
+    }
     /**
      * Універсальний метод для безпечного виконання запитів.
      * Він перевіряє статус відповіді та ловить виключення мережі/серіалізації.
@@ -77,20 +113,20 @@ class ApiClient {
     }
 
     suspend fun getTelemetry(deviceName: String): List<TelemetryData> {
-        return safeRequest { client.get("$baseUrl/telemetry/$deviceName") } ?: emptyList()
+        return safeRequest { client.get("$httpUrl/telemetry/$deviceName") } ?: emptyList()
     }
 
     suspend fun getRooms(): List<RoomDto> {
-        return safeRequest { client.get("$baseUrl/rooms") } ?: emptyList()
+        return safeRequest { client.get("$httpUrl/rooms") } ?: emptyList()
     }
 
     suspend fun getDevices(roomId: Int): List<DeviceWithTelemetry> {
-        return safeRequest { client.get("$baseUrl/rooms/$roomId/devices") } ?: emptyList()
+        return safeRequest { client.get("$httpUrl/rooms/$roomId/devices") } ?: emptyList()
     }
 
     suspend fun createRoom(room: RoomDto): RoomDto? {
         return safeRequest {
-            client.post("$baseUrl/rooms") {
+            client.post("$httpUrl/rooms") {
                 contentType(ContentType.Application.Json)
                 setBody(room)
             }
@@ -99,7 +135,7 @@ class ApiClient {
 
     suspend fun createDevice(roomId: Int, name: String, type: String, macAddress: String): DeviceWithTelemetry? {
         return safeRequest {
-            client.post("$baseUrl/devices") {
+            client.post("$httpUrl/devices") {
                 contentType(ContentType.Application.Json)
                 setBody(DeviceCreateDto(
                     roomId = roomId,
@@ -112,14 +148,14 @@ class ApiClient {
     }
 
     suspend fun getDiscoveredDevices(type: String): List<String> {
-        return client.get("$baseUrl/devices/discovered") {
+        return client.get("$httpUrl/devices/discovered") {
             parameter("type", type) // Додаємо параметр ?type=SENSOR або ?type=SOCKET
         }.body()
     }
 
     suspend fun getDeviceHistory(macAddress: String, period: String): List<EspDeviceData> {
         return try {
-            client.get("$baseUrl/devices/$macAddress/history") {
+            client.get("$httpUrl/devices/$macAddress/history") {
                 parameter("period", period)
             }.body()
         } catch (e: Exception) {
@@ -130,7 +166,7 @@ class ApiClient {
 
     suspend fun sendDeviceCommand(commandRequest: DeviceCommandRequest): Boolean {
         return try {
-            val response = httpClient.post("$baseUrl/devices/command") {  // ← використовуй httpClient
+            val response = httpClient.post("$httpUrl/devices/command") {  // ← використовуй httpClient
                 contentType(ContentType.Application.Json)
                 setBody(commandRequest)
             }

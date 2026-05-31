@@ -1,13 +1,13 @@
 package org.hataplus.project.domain
 
+import kotlinx.coroutines.flow.Flow
 import org.hataplus.project.models.DeviceWithTelemetry
 import org.hataplus.project.models.RoomDto
-import org.hataplus.project.domain.TelemetryRepository
+import org.hataplus.project.models.EspDeviceData
 
 class HomeFacade(private val repository: TelemetryRepository) {
 
-    // 1. НОВИЙ МЕТОД: Отримати список знайдених ESP32 в мережі
-    // Це виправить помилку "No value passed for parameter 'onRefreshDiscovered'"
+    // 1. Отримати список знайдених ESP32 в мережі
     suspend fun getDiscoveredDevices(type: String): List<String> {
         return repository.getDiscoveredDevices(type)
     }
@@ -20,7 +20,6 @@ class HomeFacade(private val repository: TelemetryRepository) {
         val devices = repository.getDevicesByRoom(roomId)
 
         return devices.map { device ->
-            // Виправлено: перевірка типу має відповідати тому, що приходить з сервера (напр. "Temperature")
             if ((device.type == "Temperature" || device.type == "SENSOR") && device.lastTemperature != null) {
                 val formattedTemp = TemperatureStrategy().format(device.lastTemperature!!)
                 device.copy(lastTemperature = formattedTemp.toDoubleOrNull() ?: device.lastTemperature)
@@ -54,5 +53,19 @@ class HomeFacade(private val repository: TelemetryRepository) {
             macAddress = macAddress
         )
     }
-    fun observeTelemetry() = repository.observeTelemetry()
+
+    // Виправлено: залишено один єдиний метод спостереження за телеметрією
+    fun observeTelemetry(): Flow<EspDeviceData> {
+        return repository.observeTelemetry()
+    }
+
+    // === МЕТОДИ ДЛЯ АВТОРИЗАЦІЇ ТА РОЛЕЙ (Тепер всередині класу) ===
+
+    suspend fun login(email: String, pass: String): Boolean {
+        return repository.login(email, pass)
+    }
+
+    suspend fun registerGuest(email: String, pass: String, phone: String): Boolean {
+        return repository.registerGuest(email, pass, phone)
+    }
 }

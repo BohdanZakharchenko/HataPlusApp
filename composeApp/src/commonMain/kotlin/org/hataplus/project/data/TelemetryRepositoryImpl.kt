@@ -106,6 +106,39 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
         }
     }
 
+//    override suspend fun login(email: String, password: String): Boolean {
+//        val response = apiClient.login(AuthRequest(email, password))
+//        return if (response != null) {
+//            SessionManager.token = response.token
+//            SessionManager.role = response.role
+//            SessionManager.userId = response.userId
+//            true
+//        } else {
+//            false
+//        }
+//    }
+
+    // === РЕАЛІЗАЦІЯ МЕТОДІВ АВТОРЫЗАЦІЇ ===
+
+    override suspend fun login(email: String, password: String): Boolean {
+        // Упаковуємо в AuthRequest і робимо запит до API
+        val response = apiClient.login(org.hataplus.project.models.AuthRequest(email, password))
+        return if (response != null) {
+            // Зберігаємо токен та роль у наш KMP SessionManager
+            org.hataplus.project.data.SessionManager.token = response.token
+            org.hataplus.project.data.SessionManager.role = response.role
+            org.hataplus.project.data.SessionManager.userId = response.userId
+            true
+        } else {
+            false
+        }
+    }
+
+    override suspend fun registerGuest(email: String, password: String, phoneNum: String): Boolean {
+        // Упаковуємо в RegisterGuestRequest для сервера
+        return apiClient.registerGuest(org.hataplus.project.models.RegisterGuestRequest(email, password, phoneNum))
+    }
+
     // ==================== WEBSOCKET ====================
     private val repositoryScope = kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
 
