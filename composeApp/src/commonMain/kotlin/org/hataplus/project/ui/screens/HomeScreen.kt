@@ -22,6 +22,7 @@ fun HomeScreen(
     onAddRoomClick: () -> Unit,
     // Додаємо нові параметри з дефолтними значеннями, щоб нічого не зламати:
     userRole: String = "GUEST",
+    canManageHome: Boolean = false,
     onAddGuestClick: () -> Unit = {},
     onLogoutClick: () -> Unit = {}
 ) {
@@ -67,33 +68,35 @@ fun HomeScreen(
                     }
                 }
 
-                item {
-                    // Кнопка "+ Додати" адаптована під Material 3
-                    Card(
-                        modifier = Modifier
-                            .padding(8.dp)
-                            .aspectRatio(1.5f)
-                            .clickable { onAddRoomClick() },
-                        colors = CardDefaults.cardColors(
-                            containerColor = Color.LightGray
-                        ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
+                if (canManageHome) {
+                    item {
+                        // Кнопка "+ Додати" адаптована під Material 3
+                        Card(
+                            modifier = Modifier
+                                .padding(8.dp)
+                                .aspectRatio(1.5f)
+                                .clickable { onAddRoomClick() },
+                            colors = CardDefaults.cardColors(
+                                containerColor = Color.LightGray
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                         ) {
-                            Text(
-                                text = "+ Додати",
-                                color = Color.DarkGray
-                            )
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "+ Додати",
+                                    color = Color.DarkGray
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // Тимчасово закоментуй, якщо ще не створив цей компонент
-            // NotificationSection()
+                // Тимчасово закоментуй, якщо ще не створив цей компонент
+                // NotificationSection()
+            }
         }
     }
 }

@@ -24,6 +24,7 @@ import org.hataplus.project.models.DeviceWithTelemetry
 fun RoomDetailScreen(
     roomName: String,
     devices: List<DeviceWithTelemetry>,
+    canAddDevice: Boolean,
     onAddDeviceClick: () -> Unit,
     onBackClick: () -> Unit,
     onDeviceAnalyticsClick: (DeviceWithTelemetry) -> Unit
@@ -63,16 +64,18 @@ fun RoomDetailScreen(
                     )
                 }
 
-                item {
-                    Button(
-                        onClick = onAddDeviceClick,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFF0F0F0),
-                            contentColor = Color.Black
-                        )
-                    ) {
-                        Text("+", fontSize = 24.sp)
+                if (canAddDevice) {
+                    item {
+                        Button(
+                            onClick = onAddDeviceClick,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFF0F0F0),
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Text("+", fontSize = 24.sp)
+                        }
                     }
                 }
             }

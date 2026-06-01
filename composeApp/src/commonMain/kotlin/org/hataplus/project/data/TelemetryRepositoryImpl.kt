@@ -125,8 +125,8 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
         }
     }
 
-    override suspend fun registerGuest(email: String, password: String, phoneNum: String): Boolean {
-        return apiClient.registerGuest(RegisterGuestRequest(email, password, phoneNum))
+    override suspend fun registerGuest(request: RegisterGuestRequest): Boolean {
+        return apiClient.registerGuest(request)
     }
 
     private val repositoryScope = kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())

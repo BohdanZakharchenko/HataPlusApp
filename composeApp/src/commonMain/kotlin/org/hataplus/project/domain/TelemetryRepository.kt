@@ -27,5 +27,5 @@ interface TelemetryRepository {
 
     // === НОВІ МЕТОДИ ДЛЯ АВТОРЫЗАЦІЇ ===
     suspend fun login(email: String, password: String): Boolean
-    suspend fun registerGuest(email: String, password: String, phoneNum: String): Boolean
+    suspend fun registerGuest(request: RegisterGuestRequest): Boolean
 }

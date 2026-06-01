@@ -46,7 +46,9 @@ fun App() {
 
         // Bottom Navigation
         var selectedTab by remember { mutableStateOf(0) } // 0 = Будинок, 1 = Обліковий запис
-
+        var currentScreen by remember { mutableStateOf<String>("home") } // "home", "login", "room_detail", "register_guest"
+        var allDevicesForManagement by remember { mutableStateOf<List<DeviceWithTelemetry>>(emptyList()) }
+        val canManageHome = !userRole.equals("GUEST", ignoreCase = true)
         // Блок завантаження кімнат
         LaunchedEffect(currentRoom, isAuthenticated) {
             if (isAuthenticated && currentRoom == null) {
@@ -111,6 +113,7 @@ fun App() {
                                 selected = selectedTab == 0,
                                 onClick = {
                                     selectedTab = 0
+                                    currentScreen = "home"
                                     currentRoom = null
                                     showAnalytics = false
                                     currentAnalyticsDevice = null
@@ -123,6 +126,7 @@ fun App() {
                                 selected = selectedTab == 1,
                                 onClick = {
                                     selectedTab = 1
+                                    currentScreen = "account"
                                     currentRoom = null
                                     showAnalytics = false
                                     currentAnalyticsDevice = null
@@ -197,6 +201,7 @@ fun App() {
                                 RoomDetailScreen(
                                     roomName = currentRoom!!.name,
                                     devices = devices,
+                                    canAddDevice = canManageHome,
                                     onBackClick = { currentRoom = null },
                                     onAddDeviceClick = { isAddingDevice = true },
                                     onDeviceAnalyticsClick = { device ->
@@ -225,12 +230,28 @@ fun App() {
                                 )
                             }
 
+                            currentScreen == "register_guest" -> {
+                                RegisterGuestScreen(
+                                    allDevices = allDevicesForManagement,
+                                    onBackClick = {
+                                        selectedTab = 1
+                                        currentScreen = "account"
+                                    },
+                                    onRegisterConfirm = { request -> homeFacade.registerGuest(request) },
+                                    onSuccess = {
+                                        selectedTab = 1
+                                        currentScreen = "account"
+                                    }
+                                )
+                            }
+
                             selectedTab == 0 -> {
                                 HomeScreen(
                                     rooms = rooms,
                                     onRoomClick = { currentRoom = it },
                                     onAddRoomClick = { isAddRoomDialogOpen = true },
                                     userRole = userRole,
+                                    canManageHome = canManageHome,
                                     onAddGuestClick = { isAddGuestDialogOpen = true },
                                     onLogoutClick = {
                                         SessionManager.logout()
@@ -244,11 +265,29 @@ fun App() {
                             selectedTab == 1 -> {
                                 AccountScreen(
                                     userRole = userRole,
+                                    canRegisterGuests = canManageHome,
+                                    onRegisterGuestClick = {
+                                        scope.launch {
+                                            val loadedRooms = if (rooms.isEmpty()) {
+                                                homeFacade.getAllRooms().also { rooms = it }
+                                            } else {
+                                                rooms
+                                            }
+
+                                            allDevicesForManagement = loadedRooms.flatMap { room ->
+                                                room.roomId?.let { homeFacade.getDevicesInRoom(it) } ?: emptyList()
+                                            }
+
+                                            selectedTab = 1
+                                            currentScreen = "register_guest"
+                                        }
+                                    },
                                     onLogout = {
                                         SessionManager.logout()
                                         isAuthenticated = false
                                         rooms = emptyList()
                                         currentRoom = null
+                                        currentScreen = "home"
                                         selectedTab = 0
                                     }
                                 )

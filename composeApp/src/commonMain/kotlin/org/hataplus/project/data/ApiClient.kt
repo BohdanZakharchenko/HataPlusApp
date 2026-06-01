@@ -5,6 +5,7 @@ import io.ktor.client.call.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.ContentType
@@ -18,13 +19,10 @@ import kotlinx.serialization.json.Json
 import org.hataplus.project.AppConfig
 import org.hataplus.project.domain.TelemetryData
 import org.hataplus.project.models.*
-import io.ktor.client.plugins.auth.*
-import io.ktor.client.plugins.auth.providers.*
 import org.hataplus.project.AppConfig.httpUrl
 
 class ApiClient {
-    // Конфігурація авторизації, яку застосуємо до обох клієнтів
-    private fun HttpClientConfig<*>.installAuthAndJson() {
+    private fun HttpClientConfig<*>.installJson() {
         install(ContentNegotiation) {
             json(Json {
                 ignoreUnknownKeys = true
@@ -32,16 +30,11 @@ class ApiClient {
                 explicitNulls = false
             })
         }
-        install(Auth) {
-            bearer {
-                loadTokens {
-                    SessionManager.token?.let { BearerTokens(it, "") }
-                }
-                sendWithoutRequest { request ->
-                    // Не шоломо токен на ендпоінт логіну
-                    !request.url.pathSegments.contains("auth")
-                }
-            }
+    }
+
+    private fun HttpRequestBuilder.attachAuth() {
+        SessionManager.token?.let { token ->
+            bearerAuth(token)
         }
     }
 
@@ -51,11 +44,11 @@ class ApiClient {
             requestTimeoutMillis = 15000
             connectTimeoutMillis = 15000
         }
-        installAuthAndJson()
+        installJson()
     }
 
     val client = HttpClient {
-        installAuthAndJson()
+        installJson()
     }
 
     private val baseUrl = AppConfig.baseUrl
@@ -79,13 +72,19 @@ class ApiClient {
 
     suspend fun registerGuest(request: RegisterGuestRequest): Boolean {
         return try {
-            val response = client.post("$httpUrl/host/register-guest") {
+            val response = httpClient.post("$httpUrl/auth/register-guest") {
+                attachAuth()
                 contentType(ContentType.Application.Json)
                 setBody(request)
             }
-            response.status == HttpStatusCode.Created
+            if (response.status.isSuccess()) {
+                true
+            } else {
+                println("❌ Реєстрація гостя неуспішна: ${response.status}. Body: ${response.bodyAsText()}")
+                false
+            }
         } catch (e: Exception) {
-            println("❌ Помилка створення гостя: ${e.message}")
+            println("❌ Помилка ApiClient при реєстрації гостя: ${e.message}")
             false
         }
     }
@@ -113,20 +112,33 @@ class ApiClient {
     }
 
     suspend fun getTelemetry(deviceName: String): List<TelemetryData> {
-        return safeRequest { client.get("$httpUrl/telemetry/$deviceName") } ?: emptyList()
+        return safeRequest {
+            client.get("$httpUrl/telemetry/$deviceName") {
+                attachAuth()
+            }
+        } ?: emptyList()
     }
 
     suspend fun getRooms(): List<RoomDto> {
-        return safeRequest { client.get("$httpUrl/rooms") } ?: emptyList()
+        return safeRequest {
+            client.get("$httpUrl/rooms") {
+                attachAuth()
+            }
+        } ?: emptyList()
     }
 
     suspend fun getDevices(roomId: Int): List<DeviceWithTelemetry> {
-        return safeRequest { client.get("$httpUrl/rooms/$roomId/devices") } ?: emptyList()
+        return safeRequest {
+            client.get("$httpUrl/rooms/$roomId/devices") {
+                attachAuth()
+            }
+        } ?: emptyList()
     }
 
     suspend fun createRoom(room: RoomDto): RoomDto? {
         return safeRequest {
             client.post("$httpUrl/rooms") {
+                attachAuth()
                 contentType(ContentType.Application.Json)
                 setBody(room)
             }
@@ -136,6 +148,7 @@ class ApiClient {
     suspend fun createDevice(roomId: Int, name: String, type: String, macAddress: String): DeviceWithTelemetry? {
         return safeRequest {
             client.post("$httpUrl/devices") {
+                attachAuth()
                 contentType(ContentType.Application.Json)
                 setBody(DeviceCreateDto(
                     roomId = roomId,
@@ -149,6 +162,7 @@ class ApiClient {
 
     suspend fun getDiscoveredDevices(type: String): List<String> {
         return client.get("$httpUrl/devices/discovered") {
+            attachAuth()
             parameter("type", type) // Додаємо параметр ?type=SENSOR або ?type=SOCKET
         }.body()
     }
@@ -156,6 +170,7 @@ class ApiClient {
     suspend fun getDeviceHistory(macAddress: String, period: String): List<EspDeviceData> {
         return try {
             client.get("$httpUrl/devices/$macAddress/history") {
+                attachAuth()
                 parameter("period", period)
             }.body()
         } catch (e: Exception) {
@@ -167,6 +182,7 @@ class ApiClient {
     suspend fun sendDeviceCommand(commandRequest: DeviceCommandRequest): Boolean {
         return try {
             val response = httpClient.post("$httpUrl/devices/command") {  // ← використовуй httpClient
+                attachAuth()
                 contentType(ContentType.Application.Json)
                 setBody(commandRequest)
             }

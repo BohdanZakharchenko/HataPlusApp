@@ -2,6 +2,7 @@ package org.hataplus.project.domain
 
 import kotlinx.coroutines.flow.Flow
 import org.hataplus.project.models.DeviceWithTelemetry
+import org.hataplus.project.models.RegisterGuestRequest
 import org.hataplus.project.models.RoomDto
 import org.hataplus.project.models.EspDeviceData
 
@@ -66,6 +67,10 @@ class HomeFacade(private val repository: TelemetryRepository) {
     }
 
     suspend fun registerGuest(email: String, pass: String, phone: String): Boolean {
-        return repository.registerGuest(email, pass, phone)
+        return repository.registerGuest(RegisterGuestRequest(email, pass, phone, emptyList()))
+    }
+
+    suspend fun registerGuest(request: RegisterGuestRequest): Boolean {
+        return repository.registerGuest(request)
     }
 }

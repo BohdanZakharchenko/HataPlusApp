@@ -2,6 +2,7 @@ package org.hataplus.project.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -13,6 +14,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun AccountScreen(
     userRole: String,
+    canRegisterGuests: Boolean,
+    onRegisterGuestClick: () -> Unit,
     onLogout: () -> Unit
 ) {
     Column(
@@ -45,6 +48,24 @@ fun AccountScreen(
         )
 
         Spacer(modifier = Modifier.height(48.dp))
+
+        if (canRegisterGuests) {
+            Button(
+                onClick = onRegisterGuestClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    "Зареєструвати гостя",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
 
         // Кнопка виходу
         Button(
