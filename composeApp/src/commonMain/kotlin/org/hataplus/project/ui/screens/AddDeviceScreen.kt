@@ -20,11 +20,13 @@ import org.hataplus.project.ui.screens.components.HataTextField
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddDeviceScreen(
-    onRefreshDiscovered: suspend (String) -> List<String>,
+    onRefreshDiscovered: suspend (String) -> List<String>,  // технічний тип
     onDeviceConfigured: (name: String, type: String, macAddress: String) -> Unit,
     onBackClick: () -> Unit
 ) {
-    var selectedType by remember { mutableStateOf<String?>(null) }
+    var selectedType by remember { mutableStateOf<String?>(null) }           // технічний тип
+    var selectedDisplayName by remember { mutableStateOf<String?>(null) }   // для UI
+
     var deviceName by remember { mutableStateOf("") }
     var selectedMac by remember { mutableStateOf("") }
 
@@ -32,25 +34,24 @@ fun AddDeviceScreen(
     var isScanning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    val types = listOf(
-        "TEMPERATURE" to "🌡️",
-        "LIGHTING" to "💡",
-        "SOCKET" to "🔌",
-        "SECURITY" to "🛡️"
+    // === Мапінг: Українська назва → Технічний тип ===
+    data class DeviceType(val displayName: String, val technicalType: String, val emoji: String)
+
+    val deviceTypes = listOf(
+        DeviceType("Температура та вологість", "TEMPERATURE", "🌡️"),
+        DeviceType("Розумна розетка", "SMART_PLUG_BASIC", "🔌"),
+        DeviceType("Освітлення", "LIGHTING", "💡"),
+        DeviceType("Охорона", "SECURITY", "🛡️")
     )
 
-    // Автоматичний пошук при зміні типу пристрою
+    // Автоматичний пошук при виборі типу
     LaunchedEffect(selectedType) {
         if (selectedType != null) {
             try {
                 isScanning = true
-                println("HataPlusLog: Початок автоматичного сканування для $selectedType")
                 discoveredDevices = onRefreshDiscovered(selectedType!!)
-                println("HataPlusLog: Успішно знайдено ${discoveredDevices.size} пристроїв")
             } catch (e: Exception) {
-                // Виводимо детальну помилку в консоль
-                println("HataPlusCRASH: Помилка автоматичного пошуку!")
-                println("HataPlusCRASH: Message: ${e.message}")
+                println("HataPlusCRASH: Помилка пошуку: ${e.message}")
                 e.printStackTrace()
             } finally {
                 isScanning = false
@@ -71,16 +72,9 @@ fun AddDeviceScreen(
                     if (selectedType != null) {
                         IconButton(onClick = {
                             scope.launch {
-                                try {
-                                    isScanning = true
-                                    println("HataPlusLog: Ручне оновлення списку...")
-                                    discoveredDevices = onRefreshDiscovered(selectedType!!)
-                                } catch (e: Exception) {
-                                    println("HataPlusCRASH: Помилка ручного оновлення!")
-                                    e.printStackTrace()
-                                } finally {
-                                    isScanning = false
-                                }
+                                isScanning = true
+                                discoveredDevices = onRefreshDiscovered(selectedType!!)
+                                isScanning = false
                             }
                         }) {
                             Icon(Icons.Default.Refresh, contentDescription = "Оновити")
@@ -105,29 +99,32 @@ fun AddDeviceScreen(
                     columns = GridCells.Fixed(2),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(types) { (name, icon) ->
+                    items(deviceTypes) { deviceType ->
                         Card(
-                            onClick = { selectedType = name },
+                            onClick = {
+                                selectedType = deviceType.technicalType
+                                selectedDisplayName = deviceType.displayName
+                            },
                             modifier = Modifier.padding(8.dp)
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp).fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(icon, style = MaterialTheme.typography.displayMedium)
-                                Text(name)
+                                Text(deviceType.emoji, style = MaterialTheme.typography.displayMedium)
+                                Text(deviceType.displayName, style = MaterialTheme.typography.bodyLarge)
                             }
                         }
                     }
                 }
             } else {
-                Text("Налаштування $selectedType", style = MaterialTheme.typography.titleLarge)
+                Text("Налаштування: $selectedDisplayName", style = MaterialTheme.typography.titleLarge)
+
+                // ... (решта коду без змін: Card зі знайденими пристроями, поля введення тощо)
 
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    )
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text("Знайдені пристрої в мережі:", style = MaterialTheme.typography.labelLarge)
@@ -135,13 +132,9 @@ fun AddDeviceScreen(
                         if (isScanning) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
                         } else if (discoveredDevices.isEmpty()) {
-                            Text(
-                                "Пристроїв не знайдено. Увімкніть ESP32...",
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
+                            Text("Пристроїв не знайдено. Перевірте живлення ESP32...", style = MaterialTheme.typography.bodySmall)
                         } else {
-                            LazyColumn(modifier = Modifier.heightIn(max = 150.dp)) {
+                            LazyColumn(modifier = Modifier.heightIn(max = 180.dp)) {
                                 items(discoveredDevices) { mac ->
                                     ListItem(
                                         headlineContent = { Text(mac) },
@@ -159,26 +152,13 @@ fun AddDeviceScreen(
                     }
                 }
 
-                HataTextField(
-                    value = deviceName,
-                    onValueChange = { deviceName = it },
-                    label = "Назва пристрою"
-                )
-                HataTextField(
-                    value = selectedMac,
-                    onValueChange = { selectedMac = it },
-                    label = "ID пристрою (MAC-адреса)"
-                )
+                HataTextField(value = deviceName, onValueChange = { deviceName = it }, label = "Назва пристрою")
+                HataTextField(value = selectedMac, onValueChange = { selectedMac = it }, label = "MAC-адреса")
 
                 Button(
                     onClick = {
-                        try {
-                            if (deviceName.isNotBlank() && selectedMac.isNotBlank()) {
-                                onDeviceConfigured(deviceName, selectedType!!, selectedMac)
-                            }
-                        } catch (e: Exception) {
-                            println("HataPlusCRASH: Помилка при збереженні пристрою!")
-                            e.printStackTrace()
+                        if (deviceName.isNotBlank() && selectedMac.isNotBlank() && selectedType != null) {
+                            onDeviceConfigured(deviceName, selectedType!!, selectedMac)
                         }
                     },
                     enabled = deviceName.isNotBlank() && selectedMac.isNotBlank(),

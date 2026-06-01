@@ -88,7 +88,7 @@ fun DeviceListItem(
     val isOnline = device.status.equals("online", ignoreCase = true)
     val deviceTypeUpper = device.type?.uppercase() ?: ""
 
-    val isAnalyzable = deviceTypeUpper.contains("SOCKET") ||
+    val isAnalyzable = deviceTypeUpper.contains("SMART_PLUG_BASIC") ||
             deviceTypeUpper.contains("TEMPERATURE") ||
             deviceTypeUpper.contains("SENSOR") ||
             deviceTypeUpper.contains("DHT")

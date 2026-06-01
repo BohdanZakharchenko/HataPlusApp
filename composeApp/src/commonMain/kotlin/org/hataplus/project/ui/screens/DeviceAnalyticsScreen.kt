@@ -44,7 +44,9 @@ fun DeviceAnalyticsScreen(
     onDeleteSchedule: (Int) -> Unit,
     onBackClick: () -> Unit
 ) {
-    val isSocket = deviceType.equals("SOCKET", ignoreCase = true)
+    val isSocket = deviceType.equals("SOCKET", ignoreCase = true) ||
+            deviceType.equals("SMART_PLUG_BASIC", ignoreCase = true) ||
+            deviceType.contains("PLUG", ignoreCase = true)
 
     Scaffold(
         topBar = {

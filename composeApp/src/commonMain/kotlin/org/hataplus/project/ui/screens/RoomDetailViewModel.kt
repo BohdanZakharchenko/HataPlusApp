@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import org.hataplus.project.domain.TelemetryRepository
 import org.hataplus.project.models.DeviceWithTelemetry
+import java.util.ArrayList
 
 class RoomDetailViewModel(
     private val repository: TelemetryRepository,
@@ -16,7 +17,12 @@ class RoomDetailViewModel(
     val uiState: StateFlow<List<DeviceWithTelemetry>> = _devices.asStateFlow()
 
     init {
-        println("🚀 DEBUG: RoomDetailViewModel Init для кімнати $roomId")
+        println("🚀 [RoomDetailViewModel] Ініціалізація для кімнати $roomId")
+        refreshData()
+    }
+
+    // Метод для примусового або повторного оновлення даних (можна викликати при OnResume)
+    fun refreshData() {
         loadDevices()
         observeTelemetryUpdates()
     }
@@ -25,10 +31,10 @@ class RoomDetailViewModel(
         viewModelScope.launch {
             try {
                 val devicesFromDb = repository.getDevicesByRoom(roomId)
-                println("DEBUG: Завантажено ${devicesFromDb.size} пристроїв з БД")
+                println("📊 [RoomDetail] Завантажено ${devicesFromDb.size} пристроїв з БД")
                 _devices.value = devicesFromDb
             } catch (e: Exception) {
-                println("❌ Помилка БД: ${e.message}")
+                println("❌ [RoomDetail] Помилка завантаження бази даних: ${e.message}")
             }
         }
     }
@@ -36,37 +42,35 @@ class RoomDetailViewModel(
     private fun observeTelemetryUpdates() {
         viewModelScope.launch {
             repository.observeTelemetry()
+                .filterNotNull() // Ігноруємо null-кадри відразу
                 .collect { liveData ->
-                    if (liveData == null) {
-                        println("📥 [RoomDetail] WebSocket: null")
-                        return@collect
-                    }
-
-                    println("📱 [RoomDetail] ОТРИМАНО: MAC=${liveData.macAddress} | state='${liveData.state}' | temp=${liveData.temperature}")
+                    println("📱 [RoomDetail] WebSocket: MAC=${liveData.macAddress} | state='${liveData.state}' | temp=${liveData.temperature} | socketState=${liveData.socketState}")
 
                     _devices.update { currentList ->
                         val updatedList = currentList.map { device ->
                             if (device.macAddress.equals(liveData.macAddress, ignoreCase = true)) {
 
-                                val newStatus = if (liveData.state?.lowercase() == "offline") {
-                                    "offline"
-                                } else {
-                                    "online"
+                                // Якщо state прийшов пустим, зберігаємо той статус, який уже був у пристрою в БД/пам'яті
+                                val newStatus = when {
+                                    liveData.state?.lowercase() == "offline" -> "offline"
+                                    liveData.state?.lowercase() == "online" -> "online"
+                                    else -> device.status
                                 }
 
-                                println("✨ [RoomDetail] Оновлюємо ${device.name} → $newStatus")
+                                println("✨ [RoomDetail] Оновлюємо стан пристрою ${device.name} (Статус: $newStatus)")
 
                                 device.copy(
                                     status = newStatus,
+                                    // Оновлюємо дані тільки якщо вони явно присутні в поточному пакеті WebSocket
                                     lastTemperature = liveData.temperature ?: device.lastTemperature,
                                     lastHumidity = liveData.humidity ?: device.lastHumidity,
+                                    // Важливо: перевіряємо чи прийшов новий стан розетки, щоб не підміняти його старим
                                     socketState = liveData.socketState ?: device.socketState
                                 )
                             } else {
                                 device
                             }
                         }
-                        // Створюємо новий екземпляр списку, щоб StateFlow зафіксував зміну посилання
                         ArrayList(updatedList)
                     }
                 }

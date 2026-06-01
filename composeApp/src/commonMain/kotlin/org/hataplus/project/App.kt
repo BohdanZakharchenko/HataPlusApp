@@ -201,13 +201,25 @@ fun App() {
                                     onAddDeviceClick = { isAddingDevice = true },
                                     onDeviceAnalyticsClick = { device ->
                                         val typeUpper = device.type?.uppercase() ?: ""
-                                        if (typeUpper.contains("SOCKET") ||
+                                        val nameUpper = device.name?.uppercase() ?: ""
+
+                                        // Розпізнавання розеток
+                                        val isSocketDevice = typeUpper.contains("SOCKET") ||
+                                                typeUpper.contains("PLUG") ||
+                                                typeUpper.contains("SMART_PLUG") ||
+                                                nameUpper.contains("SOCKET") ||
+                                                nameUpper.contains("РОЗЕТКА") ||
+                                                nameUpper.contains("PLUG")
+
+                                        if (isSocketDevice ||
                                             typeUpper.contains("TEMPERATURE") ||
                                             typeUpper.contains("SENSOR") ||
                                             typeUpper.contains("DHT")) {
 
                                             currentAnalyticsDevice = device
                                             showAnalytics = true
+                                        } else {
+                                            println("⚠️ Пристрій ${device.name} (type: ${device.type}) не відкрито для аналітики")
                                         }
                                     }
                                 )

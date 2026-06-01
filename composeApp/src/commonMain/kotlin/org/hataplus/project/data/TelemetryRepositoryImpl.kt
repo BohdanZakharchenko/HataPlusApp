@@ -18,7 +18,6 @@ import org.hataplus.project.domain.TelemetryRepository
 import org.hataplus.project.domain.TelemetryData
 import org.hataplus.project.models.*
 
-
 class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepository {
 
     private val deviceStatusCache = LinkedHashMap<String, String>()
@@ -30,7 +29,6 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
         explicitNulls = false
     }
 
-    // ==================== ОСНОВНІ МЕТОДИ ====================
     override suspend fun getTelemetry(device: String): List<TelemetryData> = try {
         apiClient.getTelemetry(device) ?: emptyList()
     } catch (e: Exception) {
@@ -80,12 +78,21 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
         }
     }
 
+    // === НАДІЙНА ВІДПРАВКА КОМАНД ІЗ КЛІЄНТА ===
     override suspend fun sendCommand(deviceId: Int, command: String, payload: String): Boolean {
-        val request = DeviceCommandRequest(deviceId, command, payload)
-        return apiClient.sendDeviceCommand(request)
+        return try {
+            val request = DeviceCommandRequest(deviceId, command, payload)
+            val success = apiClient.sendDeviceCommand(request)
+            if (!success) {
+                println("⚠️ [KMP REPOSITORY WARNING] Сервер відхилив або не зміг обробити команду: $command")
+            }
+            success
+        } catch (e: Exception) {
+            println("❌ [KMP REPOSITORY CRITICAL] Збій відправки команди через мережевий клієнт: ${e.message}")
+            false
+        }
     }
 
-    // ==================== ТАЙМЕРИ ====================
     override suspend fun getScheduledActions(deviceId: Int): List<ScheduledActionResponse> {
         return try {
             apiClient.httpClient.get("${AppConfig.httpUrl}/devices/$deviceId/schedules")
@@ -106,28 +113,12 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
         }
     }
 
-//    override suspend fun login(email: String, password: String): Boolean {
-//        val response = apiClient.login(AuthRequest(email, password))
-//        return if (response != null) {
-//            SessionManager.token = response.token
-//            SessionManager.role = response.role
-//            SessionManager.userId = response.userId
-//            true
-//        } else {
-//            false
-//        }
-//    }
-
-    // === РЕАЛІЗАЦІЯ МЕТОДІВ АВТОРЫЗАЦІЇ ===
-
     override suspend fun login(email: String, password: String): Boolean {
-        // Упаковуємо в AuthRequest і робимо запит до API
-        val response = apiClient.login(org.hataplus.project.models.AuthRequest(email, password))
+        val response = apiClient.login(AuthRequest(email, password))
         return if (response != null) {
-            // Зберігаємо токен та роль у наш KMP SessionManager
-            org.hataplus.project.data.SessionManager.token = response.token
-            org.hataplus.project.data.SessionManager.role = response.role
-            org.hataplus.project.data.SessionManager.userId = response.userId
+            SessionManager.token = response.token
+            SessionManager.role = response.role
+            SessionManager.userId = response.userId
             true
         } else {
             false
@@ -135,11 +126,9 @@ class TelemetryRepositoryImpl(private val apiClient: ApiClient) : TelemetryRepos
     }
 
     override suspend fun registerGuest(email: String, password: String, phoneNum: String): Boolean {
-        // Упаковуємо в RegisterGuestRequest для сервера
-        return apiClient.registerGuest(org.hataplus.project.models.RegisterGuestRequest(email, password, phoneNum))
+        return apiClient.registerGuest(RegisterGuestRequest(email, password, phoneNum))
     }
 
-    // ==================== WEBSOCKET ====================
     private val repositoryScope = kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
 
     private val SharedTelemetryFlow: SharedFlow<EspDeviceData> = flow {
